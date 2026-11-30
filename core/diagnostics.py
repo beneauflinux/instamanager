@@ -62,9 +62,9 @@ def list_count_check(area: str, label: str, raw_count: int, unique_count: int,
     if unique_count > expected:
         return DiagnosticCheck(
             area, label, WARNING, detail,
-            "Die Liste enthält mehr Namen als der Zähler – der Zähler kann kurz nachhinken, "
-            "oder es sind Vorschläge/Extra-Links. Bitte das Sync-Ergebnis prüfen und ggf. den "
-            "Instagram-Export importieren.")
+            "Die Liste enthält mehr Namen als der Zähler – meist ein gelöschtes/deaktiviertes "
+            "Profil, das Instagram noch in der Liste führt, oder ein kurz nachhinkender Zähler. "
+            "Bitte das Sync-Ergebnis prüfen und ggf. den Instagram-Export importieren.")
     if unique_count < expected:
         if expected <= SMALL_LIST_LIMIT:
             return DiagnosticCheck(

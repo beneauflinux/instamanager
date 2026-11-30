@@ -110,42 +110,35 @@ _JS_EXTRACT_NAMES = """
 (kind) => {
   const dialog = document.querySelector("div[role='dialog']");
   if (!dialog) return null;
-  // Nur echte Listenzeilen zählen: Der Dialog enthält oft zusätzlich einen Bereich
-  // "Für dich vorgeschlagen" ("Suggested for you") mit weiteren Profil-Links.
-  // Echte Zeilen erkennt man am Status-Button: Entfernen (Follower) bzw. Gefolgt/Angefragt.
+  const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+  // Nur echte Listenzeilen zählen: Der Status-Button ist der Anker. Vorschlagszeilen
+  // ("Für dich vorgeschlagen") haben nur "Folgen", echte Follower "Entfernen",
+  // Following-Zeilen "Gefolgt" oder "Angefragt".
   const wanted = kind === 'followers'
     ? new Set(['entfernen', 'remove'])
     : new Set(['gefolgt', 'following', 'angefragt', 'requested']);
-  const actions = new Set([...wanted, 'folgen', 'follow', 'follow back', 'zurückfolgen',
-                           'zurück folgen', 'ebenfalls folgen']);
-  const names = [];
-  const seen = new Set();
-  dialog.querySelectorAll('a[href]').forEach(a => {
+  const profileName = (a) => {
     const m = (a.getAttribute('href') || '').match(/^\\/([A-Za-z0-9._]+)\\/$/);
-    if (!m) return;
-    const name = m[1].toLowerCase();
-    if (seen.has(name)) return;
-    // Die passende Zeile ist der erste Vorfahr mit einem Status-Button.
-    let node = a;
-    for (let depth = 0; node && node !== dialog && depth < 14; depth++) {
-      let rowFound = false;
-      let isWanted = false;
-      // Alle Buttons der Zeile prüfen: Follower-Zeilen enthalten oft sowohl "Folgen"
-      // (zurückfolgen) als auch "Entfernen". Vorschlagszeilen haben nur "Folgen".
-      for (const control of node.querySelectorAll("[role='button'], button")) {
-        const text = (control.innerText || '').replace(/\\s+/g, ' ').trim().toLowerCase();
-        if (!actions.has(text)) continue;
-        rowFound = true;
-        if (wanted.has(text)) isWanted = true;
+    return m ? m[1].toLowerCase() : null;
+  };
+  const names = new Set();
+  for (const control of dialog.querySelectorAll("[role='button'], button")) {
+    if (!wanted.has(norm(control.innerText).toLowerCase())) continue;
+    // Von der Schaltfläche nach oben zur Zeile suchen. Instagram bettet bei manchen
+    // Zeilen eine kleine Profilkarte ein; deren Link gehört zur selben Zeile.
+    let node = control;
+    for (let depth = 0; node && node !== dialog && depth < 12; depth++) {
+      if (node.getBoundingClientRect().height > 160) break;  // Liste/Dialog, keine Zeile
+      let found = false;
+      for (const a of node.querySelectorAll('a[href]')) {
+        const name = profileName(a);
+        if (name) { names.add(name); found = true; }
       }
-      if (rowFound) {
-        if (isWanted) { seen.add(name); names.push(name); }
-        return;
-      }
+      if (found) break;
       node = node.parentElement;
     }
-  });
-  return names;
+  }
+  return [...names];
 }
 """
 

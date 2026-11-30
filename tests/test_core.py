@@ -751,11 +751,11 @@ class ListCountCheckTests(unittest.TestCase):
         self.assertIn("Zähler: 12", check.detail)
         self.assertIn("fehlen Namen", check.hint)
 
-    def test_more_names_than_counter_warns_about_suggestions(self):
+    def test_more_names_than_counter_warns_about_deleted_profile(self):
         check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 30, 15, 12)
         self.assertEqual(check.status, WARNING)
         self.assertIn("mehr Namen als der Zähler", check.hint)
-        self.assertIn("Vorschläge", check.hint)
+        self.assertIn("gelöschtes/deaktiviertes Profil", check.hint)
 
     def test_matching_count_is_ok(self):
         check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 24, 24, 24)
