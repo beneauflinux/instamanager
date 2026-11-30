@@ -18,6 +18,9 @@ vergleichen, auswerten, vorsichtig entfolgen).
   gegenseitig, „folgen mir nicht zurück“, „ich folge nicht zurück“.
 - Verlauf: neue Follower, „wer hat mir entfolgt?“ und eigene Entfolgungen – wird bei
   jeder Synchronisierung und jedem Import fortgeschrieben.
+- Batch-Sync: alle bereits geöffneten Accounts nacheinander synchronisieren, mit Fortschritt
+  pro Account und Zusammenfassung. Fehlende Logins oder ein Fehler bei einem Account
+  stoppen die übrigen nicht.
 - Offiziellen Instagram-Export (JSON/HTML, ZIP oder Ordner) importieren.
 - Listen durchsuchen, filtern, als CSV exportieren; Gesamtdaten als JSON.
 - Ausnahmeliste (global): geschützte Accounts werden nie automatisch entfolgt.
@@ -57,6 +60,8 @@ oder `start.bat`.
    eigene Sitzung; mehrere Accounts können gleichzeitig geöffnet sein.
 3. **Jetzt synchronisieren** liest Follower und Following über den Browser aus. Alternativ
    im Dashboard den **Instagram-Export importieren** (zuverlässiger bei großen Accounts).
+   **Alle geöffneten synchronisieren** arbeitet die offenen Accounts nacheinander ab und
+   zeigt am Ende, was vollständig, unvollständig, übersprungen oder fehlgeschlagen ist.
 4. **Nicht-Follower / Follower / Following** zeigen die Listen des ausgewählten Accounts.
    Doppelklick öffnet das Profil im normalen Browser. **Verlauf** zeigt die Änderungen seit
    dem letzten Abgleich (der erste Abgleich setzt den Ausgangsstand).

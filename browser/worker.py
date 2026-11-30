@@ -16,7 +16,8 @@ from typing import Callable
 from browser.instagram_browser import InstagramBrowser
 from core import legacy_migration
 from core.accounts import safe_account_id
-from core.errors import AppError, ConfigurationError
+from core.errors import AppError, ConfigurationError, OperationCancelled
+from core.models import BatchSyncResult
 
 try:
     from playwright.sync_api import sync_playwright
@@ -30,6 +31,7 @@ _SHUTDOWN = object()
 _IDLE_CHECK_SECONDS = 3.0
 _CLOSE = "close"
 _TASK = "task"
+_BATCH = "batch"
 
 
 class BrowserWorker(threading.Thread):
@@ -84,6 +86,18 @@ class BrowserWorker(threading.Thread):
                     continue
                 if item is _SHUTDOWN:
                     break
+                if item[0] == _BATCH:
+                    _, account_ids, batch_func, on_progress, on_done = item
+                    self.stop_event.clear()
+                    try:
+                        results = self._run_batch(account_ids, batch_func, on_progress)
+                    except BaseException as exc:  # noqa: BLE001 - GUI immer informieren
+                        log.exception("Batch-Synchronisierung fehlgeschlagen")
+                        results = []
+                    if on_done:
+                        self._post(on_done, results)
+                    self._publish_status()
+                    continue
                 kind, account_id, func, on_success, on_error = item
                 if kind == _CLOSE:
                     self._close_browser(account_id)
@@ -104,6 +118,72 @@ class BrowserWorker(threading.Thread):
                     self._publish_status()
         finally:
             self._close_all()
+
+    # ------------------------------------------------------------------ Batch
+    def submit_batch(self, account_ids: list[str], func: Callable,
+                     on_progress: Callable | None = None,
+                     on_done: Callable | None = None) -> None:
+        """Synchronisiert mehrere bereits geöffnete Accounts nacheinander.
+
+        func(browser, account_id, stop_event, progress) läuft pro Account. Fehler und
+        fehlende Anmeldungen werden je Account gesammelt, aber nie weitergereicht – die
+        übrigen Accounts laufen weiter. `on_done` erhält eine Liste von BatchSyncResult.
+        """
+        self._tasks.put((_BATCH, list(account_ids), func, on_progress, on_done))
+
+    def _run_batch(self, account_ids: list[str], func: Callable,
+                   on_progress: Callable | None) -> list[BatchSyncResult]:
+        """Führt func für jeden bereits geöffneten Account aus (nur Worker-Thread)."""
+        total = len(account_ids)
+        results: list[BatchSyncResult] = []
+        cancelled = False
+        for position, account_id in enumerate(account_ids, start=1):
+            account = self.db.get_account(account_id)
+            username = (account.get("username") or "") if account else ""
+            if account is None:
+                results.append(BatchSyncResult(account_id, username, "skipped",
+                                               "Account nicht gefunden"))
+                continue
+            if cancelled or self.stop_event.is_set():
+                cancelled = True
+                results.append(BatchSyncResult(account_id, username, "cancelled",
+                                               "Vom Benutzer gestoppt."))
+                continue
+            browser = self._browsers.get(account_id)
+            if browser is None or not browser.is_open():
+                results.append(BatchSyncResult(account_id, username, "skipped",
+                                               "Browser nicht mehr geöffnet"))
+                continue
+            if browser.session_status() != "logged_in":
+                results.append(BatchSyncResult(account_id, username, "skipped",
+                                               "Nicht angemeldet"))
+                continue
+
+            def progress(message: str, fraction: float | None = None,
+                         position=position, total=total,
+                         account_id=account_id) -> None:
+                if on_progress:
+                    self._post(on_progress, position, total, account_id, message, fraction)
+
+            if on_progress:
+                self._post(on_progress, position, total, account_id, "Starte …", None)
+            try:
+                summary = func(browser, account_id, self.stop_event, progress)
+            except OperationCancelled:
+                cancelled = True
+                results.append(BatchSyncResult(account_id, username, "cancelled",
+                                               "Vom Benutzer gestoppt."))
+            except AppError as exc:
+                results.append(BatchSyncResult(account_id, username, "error", exc.message))
+            except Exception as exc:  # noqa: BLE001 - ein Account darf die anderen nicht stoppen
+                log.exception("Batch-Sync für Account %s fehlgeschlagen", account_id)
+                results.append(BatchSyncResult(account_id, username, "error",
+                                               f"Unerwartet: {exc}"))
+            else:
+                results.append(BatchSyncResult(account_id, username, "ok", "", summary))
+            if self.stop_event.is_set() and not cancelled:
+                cancelled = True  # Stopp nach einem erfolgreichen Account
+        return results
 
     # ------------------------------------------------------------------ Browser-Verwaltung
     def _ensure_browser(self, account_id: str) -> InstagramBrowser:

@@ -65,6 +65,65 @@ class SyncSummary:
 
 
 @dataclass
+class BatchSyncResult:
+    """Ergebnis der Synchronisierung eines Accounts im Batch-Lauf."""
+
+    account_id: str
+    username: str
+    status: str                    # "ok" | "skipped" | "error" | "cancelled"
+    detail: str = ""
+    summary: SyncSummary | None = None
+
+
+@dataclass
+class BatchSyncReport:
+    """Zusammenfassung eines Batch-Laufs über mehrere geöffnete Accounts."""
+
+    results: list[BatchSyncResult] = field(default_factory=list)
+
+    @staticmethod
+    def category(result: BatchSyncResult) -> str:
+        if result.status != "ok":
+            return result.status
+        if result.summary is not None and not result.summary.complete:
+            return "incomplete"
+        return "complete"
+
+    def counts(self) -> dict[str, int]:
+        counts = {"complete": 0, "incomplete": 0, "skipped": 0,
+                  "error": 0, "cancelled": 0}
+        for result in self.results:
+            counts[self.category(result)] += 1
+        return counts
+
+    def summary(self) -> str:
+        counts = self.counts()
+        labels = (("complete", "vollständig"), ("incomplete", "unvollständig"),
+                  ("skipped", "übersprungen"), ("error", "Fehler"),
+                  ("cancelled", "abgebrochen"))
+        parts = [f"{counts[key]} {label}" for key, label in labels if counts[key]]
+        lines = ["Batch-Synchronisierung: " + (", ".join(parts) if parts else "keine Accounts")]
+        if self.results:
+            lines.append("")
+        for result in self.results:
+            name = f"@{result.username}" if result.username else "Account"
+            category = self.category(result)
+            if category == "complete" and result.summary is not None:
+                lines.append(f"✓ {name}: {result.summary.followers} Follower, "
+                             f"{result.summary.following} Following")
+            elif category == "incomplete":
+                note = (result.summary.note if result.summary else "") or "Listen unvollständig"
+                lines.append(f"⚠ {name}: unvollständig – {note}")
+            elif category == "error":
+                lines.append(f"✖ {name}: {result.detail or 'Fehler'}")
+            elif category == "cancelled":
+                lines.append(f"⏹ {name}: abgebrochen")
+            else:
+                lines.append(f"– {name}: {result.detail or 'übersprungen'}")
+        return "\n".join(lines)
+
+
+@dataclass
 class UnfollowPlan:
     candidates: list[str]           # werden entfolgt (nach Abzug der Ausnahmeliste)
     protected: list[str]            # durch die Ausnahmeliste geschützt

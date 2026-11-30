@@ -14,7 +14,7 @@ from core.errors import (AccountError, AppError, BrowserClosedError, NotLoggedIn
                          OperationCancelled, SecurityCheckError)
 from core.follower_manager import FollowerManager
 from core.legacy_migration import migrate_legacy_data
-from core.models import UnfollowOutcome, UnfollowReport
+from core.models import BatchSyncReport, BatchSyncResult, UnfollowOutcome, UnfollowReport
 from core.unfollow_manager import UnfollowManager
 from core.whitelist_manager import WhitelistManager
 from database.database import Database
@@ -453,6 +453,61 @@ class App(ctk.CTk):
                 after(summary)
 
         self.run_account_task("Synchronisiere Follower und Following …", job, ok)
+
+    def opened_accounts(self) -> list[dict]:
+        """Bereits geöffnete Accounts (Browser offen – angemeldet oder nicht)."""
+        open_ids = {account_id for account_id, status in self.connections.items()
+                    if status in ("logged_in", "logged_out")}
+        return [account for account in self.account_manager.list()
+                if account["id"] in open_ids]
+
+    def start_batch_sync(self) -> None:
+        """Synchronisiert alle bereits geöffneten Accounts nacheinander."""
+        if self.busy:
+            return
+        accounts = self.opened_accounts()
+        if not accounts:
+            messagebox.showinfo(
+                "Batch-Synchronisierung",
+                "Es sind keine Accounts geöffnet. Öffne die gewünschten Accounts zuerst "
+                "über „Konto öffnen / anmelden“.")
+            return
+        account_ids = [account["id"] for account in accounts]
+        self._set_busy(True, f"Batch-Synchronisierung: {len(account_ids)} Account(s) …")
+
+        def job(browser, account_id, stop_event, progress):
+            return self.follower_manager.sync_from_browser(account_id, browser, stop_event,
+                                                           progress)
+
+        self.worker.submit_batch(account_ids, job,
+                                 on_progress=self._batch_progress,
+                                 on_done=self._batch_finished)
+
+    def _batch_progress(self, position: int, total: int, account_id: str,
+                        message: str, fraction: float | None) -> None:
+        account = self.db.get_account(account_id)
+        username = (account.get("username") or "").strip() if account else ""
+        name = f"@{username}" if username else "Account"
+        step = (position - 1 + (fraction if fraction is not None else 0.0)) / max(1, total)
+        self.set_progress(f"Batch-Sync {position}/{total} · {name}: {message}",
+                          max(0.0, min(1.0, step)))
+
+    def _batch_finished(self, results: list[BatchSyncResult]) -> None:
+        """Zeigt die Zusammenfassung; einzelne Fehler haben den Lauf nicht gestoppt."""
+        self._set_busy(False)
+        self.refresh_data()
+        self.refresh_state()
+        report = BatchSyncReport(results)
+        counts = report.counts()
+        self.set_status(
+            f"Batch-Sync beendet: {counts['complete']} vollständig, "
+            f"{counts['incomplete']} unvollständig, {counts['skipped']} übersprungen, "
+            f"{counts['error']} Fehler.")
+        text = report.summary()
+        if counts["error"] or counts["incomplete"] or counts["skipped"] or counts["cancelled"]:
+            messagebox.showwarning("Batch-Synchronisierung", text)
+        else:
+            messagebox.showinfo("Batch-Synchronisierung", text)
 
     def import_export(self) -> None:
         if self.busy:

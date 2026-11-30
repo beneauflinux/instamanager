@@ -18,17 +18,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.accounts import AccountManager  # noqa: E402
 from core.comparison import compare, split_by_whitelist  # noqa: E402
 from core.config import HARD_LIMITS, clamp_setting  # noqa: E402
-from core.errors import (AccountError, ConfigurationError, ExportFormatError,  # noqa: E402
-                         IncompleteDataError, SecurityCheckError)
+from core.errors import (AccountError, AppError, ConfigurationError,  # noqa: E402
+                         ExportFormatError, IncompleteDataError, SecurityCheckError)
 from core.export_parser import parse_export  # noqa: E402
 from core.follower_manager import FollowerManager  # noqa: E402
 from core.legacy_migration import (inject_session_cookies, migrate_legacy_data,  # noqa: E402
                                    read_legacy_cookies)
-from core.models import CollectionResult, UnfollowOutcome  # noqa: E402
+from core.models import (BatchSyncReport, BatchSyncResult, CollectionResult,  # noqa: E402
+                         SyncSummary, UnfollowOutcome)
 from core.unfollow_manager import UnfollowManager  # noqa: E402
 from core.utils import normalize_username, parse_count, split_usernames  # noqa: E402
 from core.whitelist_manager import WhitelistManager  # noqa: E402
 from database.database import Database  # noqa: E402
+from browser.worker import BrowserWorker  # noqa: E402
 
 
 class UtilsTests(unittest.TestCase):
@@ -675,6 +677,94 @@ class UnfollowManagerTests(DbTestCase):
         _, report = self.run_plan(browser)
         self.assertEqual(browser.calls, ["a"])
         self.assertEqual(report.stopped_reason, "Vom Benutzer gestoppt.")
+
+
+class FakeSessionBrowser:
+    def __init__(self, status="logged_in", is_open=True):
+        self.status = status
+        self.open = is_open
+
+    def is_open(self):
+        return self.open
+
+    def session_status(self):
+        return self.status if self.open else "closed"
+
+
+class BatchSyncWorkerTests(DbTestCase):
+    def setUp(self):
+        super().setUp()
+        for account_id, name in (("a", "alice"), ("b", "bob"),
+                                 ("c", "carl"), ("d", "dora")):
+            self.make_account(account_id, name)
+        self.progress_calls = []
+        self.worker = BrowserWorker(
+            self.db, self.dir / "profiles",
+            post=lambda func, *args: func(*args),
+            on_status=lambda statuses: None,
+            on_username=lambda account_id, name: None,
+        )
+        self.worker._browsers = {
+            "a": FakeSessionBrowser(),
+            "b": FakeSessionBrowser(status="logged_out"),
+            "c": FakeSessionBrowser(),
+            "d": FakeSessionBrowser(),
+        }
+
+    def job(self, browser, account_id, stop_event, progress):
+        progress(f"Lese {account_id} …", 0.5)
+        if account_id == "c":
+            raise AppError("Testfehler")
+        return SyncSummary("browser", 2, 3, 2, 3, True)
+
+    def test_error_and_missing_login_do_not_stop_others(self):
+        results = self.worker._run_batch(
+            ["a", "b", "c", "d"], self.job,
+            lambda *args: self.progress_calls.append(args))
+        self.assertEqual([(r.account_id, r.status) for r in results],
+                         [("a", "ok"), ("b", "skipped"), ("c", "error"), ("d", "ok")])
+        self.assertEqual(results[1].detail, "Nicht angemeldet")
+        self.assertEqual(results[2].detail, "Testfehler")
+        self.assertEqual(results[3].summary.followers, 2)
+        # Fortschritt nur für tatsächlich gestartete Accounts, in richtiger Reihenfolge.
+        self.assertEqual(sorted({call[0] for call in self.progress_calls}), [1, 3, 4])
+        self.assertEqual(self.progress_calls[0][3], "Starte …")
+        self.assertEqual(self.progress_calls[1][3], "Lese a …")
+
+    def test_closed_browser_and_missing_account_are_skipped(self):
+        self.worker._browsers["a"] = FakeSessionBrowser(is_open=False)
+        results = self.worker._run_batch(["a", "fehlt"], self.job, None)
+        self.assertEqual([r.status for r in results], ["skipped", "skipped"])
+        self.assertIn("Browser", results[0].detail)
+        self.assertEqual(results[1].detail, "Account nicht gefunden")
+
+    def test_stop_cancels_remaining_accounts(self):
+        self.worker.stop_event.set()
+        results = self.worker._run_batch(["a", "b"], self.job, None)
+        self.assertEqual([r.status for r in results], ["cancelled", "cancelled"])
+        self.assertEqual(self.progress_calls, [])
+
+
+class BatchSyncReportTests(unittest.TestCase):
+    def test_summary_lists_every_account_and_counts(self):
+        report = BatchSyncReport([
+            BatchSyncResult("a", "alice", "ok",
+                            summary=SyncSummary("browser", 10, 20, 10, 20, True)),
+            BatchSyncResult("b", "bob", "ok",
+                            summary=SyncSummary("browser", 5, 6, 8, 9, False,
+                                                "Listen unvollständig")),
+            BatchSyncResult("c", "", "skipped", "Nicht angemeldet"),
+            BatchSyncResult("d", "dora", "error", "Zeitüberschreitung"),
+        ])
+        self.assertEqual(report.counts(), {"complete": 1, "incomplete": 1, "skipped": 1,
+                                           "error": 1, "cancelled": 0})
+        text = report.summary()
+        self.assertIn("1 vollständig", text)
+        self.assertIn("1 Fehler", text)
+        self.assertIn("@alice: 10 Follower, 20 Following", text)
+        self.assertIn("@bob: unvollständig – Listen unvollständig", text)
+        self.assertIn("– Account: Nicht angemeldet", text)
+        self.assertIn("@dora: Zeitüberschreitung", text)
 
 
 if __name__ == "__main__":

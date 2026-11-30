@@ -84,8 +84,20 @@ class DashboardView(BaseView):
             command=self.app.import_export)
         self.import_button.pack(side="left")
 
+        batch_bar = ctk.CTkFrame(self, fg_color="transparent")
+        batch_bar.grid(row=5, column=0, columnspan=3, sticky="ew", padx=6, pady=(10, 0))
+        self.batch_button = ctk.CTkButton(
+            batch_bar, text="Alle geöffneten synchronisieren", width=290, height=36,
+            fg_color=COLORS["card_hover"], hover_color=COLORS["border"],
+            command=self.app.start_batch_sync)
+        self.batch_button.pack(side="left")
+        self.batch_hint = ctk.CTkLabel(
+            batch_bar, text="Nacheinander, mit Fortschritt – Fehler stoppen die übrigen nicht.",
+            font=font(11), text_color=COLORS["muted"])
+        self.batch_hint.pack(side="left", padx=12)
+
         quick = ctk.CTkFrame(self, fg_color=COLORS["card"], corner_radius=14)
-        quick.grid(row=5, column=0, columnspan=3, sticky="ew", padx=6, pady=(12, 0))
+        quick.grid(row=6, column=0, columnspan=3, sticky="ew", padx=6, pady=(12, 0))
         quick.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(quick, text="BROWSER-SCHNELLZUGRIFF", font=font(11, True),
                      text_color=COLORS["muted"]).grid(
@@ -154,5 +166,10 @@ class DashboardView(BaseView):
             state="normal" if (connected and has_account and not busy) else "disabled")
         self.import_button.configure(
             state="normal" if (has_account and not busy) else "disabled")
+        open_count = len(self.app.opened_accounts())
+        self.batch_button.configure(
+            text=(f"Alle geöffneten synchronisieren ({open_count})" if open_count
+                  else "Alle geöffneten synchronisieren"),
+            state="normal" if (open_count and not busy) else "disabled")
         for button in self.quick_buttons:
             button.configure(state="normal" if (has_account and not busy) else "disabled")
