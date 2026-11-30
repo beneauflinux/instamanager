@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Freebuff project metadata
+.freebuff/
+
+# Lokale Daten und Browser-Sessions (enthalten persönliche Daten)
+/data/
+/profiles/
+/logs/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Alte Programme bleiben als Backup liegen und gehören nicht ins Repository
+/InstagramAccountManager/
+/instagram_manager/
