@@ -23,7 +23,8 @@ from threading import Event
 from typing import Callable
 
 from core.config import INSTAGRAM_URL
-from core.diagnostics import DiagnosticCheck, ERROR, OK, WARNING
+from core.diagnostics import (SMALL_LIST_LIMIT, DiagnosticCheck, ERROR, OK, WARNING,
+                              list_count_check)
 from core.errors import (AccountNotFoundError, AppError, BrowserClosedError, ConfigurationError,
                          ConnectionLostError, NotLoggedInError, OperationCancelled,
                          OwnProfileMismatchError, PageLoadError, SecurityCheckError)
@@ -106,13 +107,43 @@ _JS_MARK_SCROLLER = """
 """
 
 _JS_EXTRACT_NAMES = """
-() => {
+(kind) => {
   const dialog = document.querySelector("div[role='dialog']");
   if (!dialog) return null;
+  // Nur echte Listenzeilen zählen: Der Dialog enthält oft zusätzlich einen Bereich
+  // "Für dich vorgeschlagen" ("Suggested for you") mit weiteren Profil-Links.
+  // Echte Zeilen erkennt man am Status-Button: Entfernen (Follower) bzw. Gefolgt/Angefragt.
+  const wanted = kind === 'followers'
+    ? new Set(['entfernen', 'remove'])
+    : new Set(['gefolgt', 'following', 'angefragt', 'requested']);
+  const actions = new Set([...wanted, 'folgen', 'follow', 'follow back', 'zurückfolgen',
+                           'zurück folgen', 'ebenfalls folgen']);
   const names = [];
+  const seen = new Set();
   dialog.querySelectorAll('a[href]').forEach(a => {
     const m = (a.getAttribute('href') || '').match(/^\\/([A-Za-z0-9._]+)\\/$/);
-    if (m) names.push(m[1].toLowerCase());
+    if (!m) return;
+    const name = m[1].toLowerCase();
+    if (seen.has(name)) return;
+    // Die passende Zeile ist der erste Vorfahr mit einem Status-Button.
+    let node = a;
+    for (let depth = 0; node && node !== dialog && depth < 14; depth++) {
+      let rowFound = false;
+      let isWanted = false;
+      // Alle Buttons der Zeile prüfen: Follower-Zeilen enthalten oft sowohl "Folgen"
+      // (zurückfolgen) als auch "Entfernen". Vorschlagszeilen haben nur "Folgen".
+      for (const control of node.querySelectorAll("[role='button'], button")) {
+        const text = (control.innerText || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        if (!actions.has(text)) continue;
+        rowFound = true;
+        if (wanted.has(text)) isWanted = true;
+      }
+      if (rowFound) {
+        if (isWanted) { seen.add(name); names.push(name); }
+        return;
+      }
+      node = node.parentElement;
+    }
   });
   return names;
 }
@@ -500,6 +531,16 @@ class InstagramBrowser:
                 "importieren und auf ein Programm-Update warten.")]
         checks.append(DiagnosticCheck(area, "Profilkopf", OK,
                                       "Profilseite und Profilkopf erkannt."))
+        if self._profile_state() in ("following", "not_following", "requested"):
+            checks.append(DiagnosticCheck(
+                area, "Eigenes Profil", WARNING,
+                "Das Profil zeigt eine Folgen-Schaltfläche – der gespeicherte Username "
+                "gehört vermutlich nicht zur angemeldeten Sitzung.",
+                "Username über „Umbenennen“ prüfen oder den richtigen Account anmelden. "
+                "Synchronisieren ist dadurch geschützt, würde aber falsche Daten liefern."))
+        else:
+            checks.append(DiagnosticCheck(area, "Eigenes Profil", OK,
+                                          "Keine Folgen-Schaltfläche – eigenes Profil erkannt."))
 
         found_stat = False
         for kind, label in (("followers", "Follower-Zähler"),
@@ -514,18 +555,32 @@ class InstagramBrowser:
             found_stat = True
             text = (stat.get("text") or "").strip()
             checks.append(DiagnosticCheck(area, label, OK, f"Gefunden: „{text[:60]}“"))
+            expected = self._expected_from_stat(stat)
+            if expected == 0:
+                checks.append(DiagnosticCheck(area, f"{label}-Dialog", OK,
+                                              "Laut Zähler keine Einträge – keine Liste zu prüfen."))
+                continue
             try:
-                self._page.locator(f"[data-igm-stat='{kind}']").first.click(timeout=8000)
+                self._click_stat(kind, timeout=5000)
                 self._page.wait_for_selector("div[role='dialog']", timeout=10000)
                 self._wait(1200)
-                names = self._page.evaluate(_JS_EXTRACT_NAMES) or []
-                checks.append(DiagnosticCheck(
-                    area, f"{label}-Dialog", OK if names else WARNING,
-                    (f"Liste geöffnet, {len(names)} Namen gelesen." if names
-                     else "Liste geöffnet, aber keine Namen erkannt."),
-                    "" if names else
-                    "Die Listen werden evtl. unvollständig gelesen. Bitte den Instagram-Export "
-                    "importieren und auf ein Programm-Update warten."))
+                raw_names = self._page.evaluate(_JS_EXTRACT_NAMES, kind) or []
+                names = self._filter_names(raw_names, username)
+                # Kleine Listen vollständig nachladen, damit der Zähler-Abgleich stimmt.
+                if expected is not None and expected <= SMALL_LIST_LIMIT:
+                    stagnant = 0
+                    for _ in range(12):
+                        if len(names) >= expected or stagnant >= 3:
+                            break
+                        self._page.evaluate(_JS_MARK_SCROLLER)
+                        self._page.evaluate(_JS_SCROLL_DOWN)
+                        self._wait(900)
+                        raw_names = self._page.evaluate(_JS_EXTRACT_NAMES, kind) or []
+                        new_names = self._filter_names(raw_names, username)
+                        stagnant = stagnant + 1 if new_names <= names else 0
+                        names |= new_names
+                checks.append(list_count_check(
+                    area, f"{label}-Dialog", len(raw_names), len(names), expected))
             except PlaywrightError as exc:
                 message = str(exc).splitlines()[0][:150] if str(exc) else type(exc).__name__
                 checks.append(DiagnosticCheck(
@@ -548,6 +603,13 @@ class InstagramBrowser:
         return checks
 
     # ------------------------------------------------------------------ Listen auslesen
+    @staticmethod
+    def _filter_names(names, own_username: str) -> set[str]:
+        """Entfernt leere Treffer, interne Instagram-Pfade und den eigenen Account."""
+        own = (own_username or "").lower()
+        return {name for name in (names or [])
+                if name and name not in RESERVED_PATHS and name != own}
+
     @staticmethod
     def _expected_from_stat(data: dict | None) -> int | None:
         """Gesamtzahl aus dem Zähler-Element (title-Attribut = exakte Zahl)."""
@@ -574,6 +636,23 @@ class InstagramBrowser:
                 return None
             self._wait(500)
 
+    def _click_stat(self, kind: str, timeout: int = 8000) -> None:
+        """Klickt den markierten Zähler an.
+
+        Bei manchen Accounts ist der Zähler erst verzögert klickbar oder wird von einem
+        Overlay verdeckt. Dann löst ein direkter JS-Klick denselben Dialog aus.
+        """
+        locator = self._page.locator(f"[data-igm-stat='{kind}']").first
+        try:
+            locator.scroll_into_view_if_needed(timeout=3000)
+        except PlaywrightError:
+            pass
+        try:
+            locator.click(timeout=timeout)
+        except PlaywrightTimeout:
+            log.info("Zähler %s war nicht normal klickbar – versuche JS-Klick.", kind)
+            locator.evaluate("el => el.click()")
+
     @_guard
     def collect_list(self, username: str, kind: str, stop_event: Event,
                      progress: ProgressFn | None = None,
@@ -599,9 +678,12 @@ class InstagramBrowser:
                 f"Der Zähler für die {label}-Liste wurde im Profil nicht gefunden "
                 "(Instagram-Oberfläche evtl. geändert). Bitte den Instagram-Export importieren.")
         expected = self._expected_from_stat(stat)
+        if expected == 0:
+            log.info("%s: Zähler steht auf 0 – keine Liste zu lesen.", label)
+            return CollectionResult([], 0, True)
         try:
-            self._page.locator(f"[data-igm-stat='{kind}']").first.click(timeout=10_000)
-        except PlaywrightTimeout as exc:
+            self._click_stat(kind, timeout=10_000)
+        except PlaywrightError as exc:
             raise PageLoadError(f"Die {label}-Liste konnte nicht angeklickt werden.") from exc
         try:
             self._page.wait_for_selector("div[role='dialog']", timeout=15_000)
@@ -615,13 +697,11 @@ class InstagramBrowser:
         while True:
             if stop_event.is_set():
                 raise OperationCancelled()
-            names = self._page.evaluate(_JS_EXTRACT_NAMES)
+            names = self._page.evaluate(_JS_EXTRACT_NAMES, kind)
             if names is None:
                 raise PageLoadError(f"Die {label}-Liste wurde unerwartet geschlossen.")
             before = len(found)
-            for name in names:
-                if name not in RESERVED_PATHS and name != username.lower():
-                    found.add(name)
+            found |= self._filter_names(names, username)
             stagnant = 0 if len(found) > before else stagnant + 1
 
             if progress:

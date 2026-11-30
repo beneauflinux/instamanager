@@ -23,7 +23,9 @@ vergleichen, auswerten, vorsichtig entfolgen).
   stoppen die übrigen nicht.
 - Diagnose/Selbsttest: prüft Playwright und Chromium, Datenbank-Integrität, Ordner und
   offene Sessions. Der Oberflächentest erkennt, ob Profilkopf, Follower-Zähler und
-  Listen-Dialog von Instagram noch wie erwartet aufgebaut sind, und gibt klare Hinweise.
+  Listen-Dialog von Instagram noch wie erwartet aufgebaut sind. Er zählt nur echte
+  Listenzeilen (Status-Button), ignoriert doppelte Avatar-/Username-Links sowie
+  „Für dich vorgeschlagen“ und warnt bei Abweichungen zum Zähler.
 - Offiziellen Instagram-Export (JSON/HTML, ZIP oder Ordner) importieren.
 - Listen durchsuchen, filtern, als CSV exportieren; Gesamtdaten als JSON.
 - Ausnahmeliste (global): geschützte Accounts werden nie automatisch entfolgt.

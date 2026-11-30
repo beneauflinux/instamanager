@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.accounts import AccountManager  # noqa: E402
 from core.comparison import compare, split_by_whitelist  # noqa: E402
 from core.config import HARD_LIMITS, clamp_setting  # noqa: E402
-from core.diagnostics import ERROR, INFO, OK, WARNING, run_local_checks  # noqa: E402
+from core.diagnostics import (ERROR, INFO, OK, WARNING, list_count_check,  # noqa: E402
+                              run_local_checks)
 from core.errors import (AccountError, AppError, ConfigurationError,  # noqa: E402
                          ExportFormatError, IncompleteDataError, SecurityCheckError)
 from core.export_parser import parse_export  # noqa: E402
@@ -31,6 +32,7 @@ from core.unfollow_manager import UnfollowManager  # noqa: E402
 from core.utils import normalize_username, parse_count, split_usernames  # noqa: E402
 from core.whitelist_manager import WhitelistManager  # noqa: E402
 from database.database import Database  # noqa: E402
+from browser.instagram_browser import InstagramBrowser  # noqa: E402
 from browser.worker import BrowserWorker  # noqa: E402
 
 
@@ -731,6 +733,44 @@ class DiagnosticsTests(DbTestCase):
         accounts_check = next(check for check in checks if check.name == "Accounts")
         self.assertEqual(accounts_check.status, WARNING)
         self.assertIn("1 von 3", accounts_check.detail)
+
+
+class NameFilterTests(unittest.TestCase):
+    def test_own_reserved_and_duplicate_names_are_removed(self):
+        names = InstagramBrowser._filter_names(
+            ["alice", "explore", "alice", "", None, "bob"], "ALICE")
+        self.assertEqual(names, {"bob"})
+
+
+class ListCountCheckTests(unittest.TestCase):
+    def test_duplicate_links_are_not_counted_but_missing_names_warn(self):
+        check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 22, 11, 12)
+        self.assertEqual(check.status, WARNING)
+        self.assertIn("11 eindeutige Namen", check.detail)
+        self.assertIn("22 Link-Treffer", check.detail)
+        self.assertIn("Zähler: 12", check.detail)
+        self.assertIn("fehlen Namen", check.hint)
+
+    def test_more_names_than_counter_warns_about_suggestions(self):
+        check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 30, 15, 12)
+        self.assertEqual(check.status, WARNING)
+        self.assertIn("mehr Namen als der Zähler", check.hint)
+        self.assertIn("Vorschläge", check.hint)
+
+    def test_matching_count_is_ok(self):
+        check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 24, 24, 24)
+        self.assertEqual(check.status, OK)
+        self.assertIn("24 eindeutige Namen", check.detail)
+
+    def test_large_list_visible_part_is_not_a_warning(self):
+        check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 20, 10, 500)
+        self.assertEqual(check.status, OK)
+        self.assertIn("sichtbarer Anfang", check.detail)
+
+    def test_unknown_counter_is_ok_when_names_were_read(self):
+        check = list_count_check("Instagram-Oberfläche", "Follower-Dialog", 8, 4, None)
+        self.assertEqual(check.status, OK)
+        self.assertIn("nicht exakt lesbar", check.detail)
 
 
 class FakeSessionBrowser:

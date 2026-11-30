@@ -24,6 +24,10 @@ REQUIRED_TABLES = {
     "sync_history", "action_log", "relationship_events",
 }
 
+# Bis zu dieser vom Zähler gemeldeten Größe liest der Oberflächentest die ganze Liste
+# (inklusive Nachladen), damit er die Anzahl sicher mit dem Zähler vergleichen kann.
+SMALL_LIST_LIMIT = 60
+
 
 @dataclass(frozen=True)
 class DiagnosticCheck:
@@ -34,6 +38,43 @@ class DiagnosticCheck:
     status: str          # "ok" | "warning" | "error" | "info"
     detail: str
     hint: str = ""
+
+
+def list_count_check(area: str, label: str, raw_count: int, unique_count: int,
+                     expected: int | None) -> DiagnosticCheck:
+    """Vergleicht die im Dialog erkannten Namen mit dem Zähler.
+
+    `raw_count` zählt alle Link-Treffer (Instagram verlinkt Avatar und Username doppelt),
+    `unique_count` die eindeutigen, gefilterten Benutzernamen.
+    """
+    detail = f"Liste geöffnet: {unique_count} eindeutige Namen"
+    if raw_count > unique_count:
+        detail += f" ({raw_count} Link-Treffer)"
+    if expected is None:
+        detail += " – Zähler nicht exakt lesbar."
+        if not unique_count:
+            return DiagnosticCheck(area, label, WARNING, detail,
+                                   "Die Liste scheint leer zu sein. Bitte den Account im Browser "
+                                   "prüfen und den Test wiederholen.")
+        return DiagnosticCheck(area, label, OK, detail)
+
+    detail += f" – Zähler: {expected}."
+    if unique_count > expected:
+        return DiagnosticCheck(
+            area, label, WARNING, detail,
+            "Die Liste enthält mehr Namen als der Zähler – der Zähler kann kurz nachhinken, "
+            "oder es sind Vorschläge/Extra-Links. Bitte das Sync-Ergebnis prüfen und ggf. den "
+            "Instagram-Export importieren.")
+    if unique_count < expected:
+        if expected <= SMALL_LIST_LIMIT:
+            return DiagnosticCheck(
+                area, label, WARNING, detail,
+                "Es fehlen Namen gegenüber dem Zähler – evtl. ein Eintrag ohne Profil-Link, "
+                "noch nicht geladen oder die Oberfläche hat sich geändert. Bitte den "
+                "Instagram-Export importieren und die Synchronisierung prüfen.")
+        detail += " (sichtbarer Anfang der Liste)"
+        detail += " Die Vollständigkeit prüft die Synchronisierung."
+    return DiagnosticCheck(area, label, OK, detail)
 
 
 def _version(package: str) -> str | None:
