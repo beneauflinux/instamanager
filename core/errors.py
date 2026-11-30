@@ -33,10 +33,6 @@ class NotLoggedInError(AppError):
     )
 
 
-class LoginTimeoutError(AppError):
-    default_message = "Die Anmeldung wurde nicht rechtzeitig abgeschlossen."
-
-
 class PageLoadError(AppError):
     default_message = (
         "Instagram konnte nicht geladen werden oder die Seite verhält sich unerwartet."

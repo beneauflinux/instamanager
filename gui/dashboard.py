@@ -48,7 +48,7 @@ class DashboardView(BaseView):
             "mutual": StatCard(self, "Gegenseitige Follows", COLORS["success"]),
             "non_followers": StatCard(self, "Folgen mir nicht zurück", COLORS["warning"]),
             "fans": StatCard(self, "Ich folge nicht zurück", COLORS["muted"]),
-            "protected": StatCard(self, "Geschützte Accounts (Ausnahmeliste)", COLORS["success"]),
+            "protected": StatCard(self, "Geschützt (global)", COLORS["success"]),
         }
         for index, card in enumerate(self.cards.values()):
             card.grid(row=1 + index // 3, column=index % 3, sticky="nsew", padx=6, pady=6)
@@ -87,7 +87,7 @@ class DashboardView(BaseView):
         quick = ctk.CTkFrame(self, fg_color=COLORS["card"], corner_radius=14)
         quick.grid(row=5, column=0, columnspan=3, sticky="ew", padx=6, pady=(12, 0))
         quick.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(quick, text="SCHNELLZUGRIFF", font=font(11, True),
+        ctk.CTkLabel(quick, text="BROWSER-SCHNELLZUGRIFF", font=font(11, True),
                      text_color=COLORS["muted"]).grid(
             row=0, column=0, sticky="w", padx=18, pady=(12, 4))
         self.quick_buttons: list[ctk.CTkButton] = []
@@ -107,14 +107,6 @@ class DashboardView(BaseView):
                          else (lambda target=url: self.app.navigate_account(target))))
             button.pack(side="left", padx=4)
             self.quick_buttons.append(button)
-
-        self.hint = ctk.CTkLabel(
-            self, justify="left", wraplength=980, text_color=COLORS["muted"], font=font(12),
-            text=("So geht's: Account auswählen und „Konto öffnen / anmelden“ – die Sitzung "
-                  "bleibt gespeichert. Danach „Jetzt synchronisieren“ oder den offiziellen "
-                  "Instagram-Export importieren. Entfolgen findest du unter „Nicht-Follower“."),
-        )
-        self.hint.grid(row=6, column=0, columnspan=3, sticky="w", padx=6, pady=(12, 0))
 
     # ------------------------------------------------------------------ Daten
     def refresh_data(self) -> None:

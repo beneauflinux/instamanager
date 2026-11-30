@@ -179,6 +179,7 @@ class AccountManagerTests(DbTestCase):
 class DatabaseTests(DbTestCase):
     def test_settings_defaults_and_clamping(self):
         self.assertEqual(self.db.get_settings()["max_unfollows_per_session"], 30)
+        self.assertNotIn("login_timeout_minutes", self.db.get_settings())
         self.db.set_settings({"max_unfollows_per_session": 9999,
                               "unfollow_delay_min": 40, "unfollow_delay_max": 20})
         settings = self.db.get_settings()

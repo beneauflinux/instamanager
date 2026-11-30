@@ -75,7 +75,7 @@ class AccountsPanel(ctk.CTkFrame):
         self.count_label.pack(side="right")
 
         self.list_frame = ctk.CTkScrollableFrame(
-            self, fg_color=COLORS["card"], corner_radius=10, height=190)
+            self, fg_color=COLORS["card"], corner_radius=10, height=160)
         self.list_frame.pack(fill="x", pady=(6, 8))
 
         self.add_button = ctk.CTkButton(self, text="+ Account hinzufügen", height=36,

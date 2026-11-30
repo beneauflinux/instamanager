@@ -1,4 +1,4 @@
-"""Einstellungen: Browser, Synchronisierung, Sicherheitslimits, Datenexport, Protokolle."""
+"""Einstellungen: Browser, Sicherheitslimits, Datenexport und Protokolle."""
 from __future__ import annotations
 
 import os
@@ -16,20 +16,19 @@ from gui.base import BaseView
 from gui.theme import COLORS, font
 
 # (Schlüssel, Beschriftung, Hinweis)
-SECTIONS = [
-    ("Browser & Synchronisierung", [
-        ("browser_locale", "Browser-Sprache", "z. B. de-DE oder en-US (gilt beim nächsten Öffnen)"),
-        ("scroll_delay_min", "Scroll-Pause min. (s)", "Pause zwischen Scroll-Schritten beim Auslesen"),
-        ("scroll_delay_max", "Scroll-Pause max. (s)", ""),
-        ("login_timeout_minutes", "Anmelde-Zeitlimit (Min.)", ""),
-    ]),
-    ("Sicherheitslimits (Entfolgen)", [
-        ("max_unfollows_per_session", "Max. pro Sitzung", "Instagram bewertet Massenaktionen streng – niedrig halten"),
-        ("max_unfollows_per_day", "Max. pro 24 Stunden", ""),
-        ("unfollow_delay_min", "Pause min. (s)", "Zufällige Pause zwischen zwei Aktionen"),
-        ("unfollow_delay_max", "Pause max. (s)", ""),
-        ("max_consecutive_errors", "Stopp nach Fehlern in Folge", ""),
-    ]),
+SYNC_FIELDS = [
+    ("browser_locale", "Browser-Sprache", "z. B. de-DE oder en-US (gilt beim nächsten Öffnen)"),
+    ("scroll_delay_min", "Scroll-Pause min. (s)", "Pause zwischen Scroll-Schritten beim Auslesen"),
+    ("scroll_delay_max", "Scroll-Pause max. (s)", ""),
+]
+
+SAFETY_FIELDS = [
+    ("max_unfollows_per_session", "Max. pro Sitzung",
+     "Instagram bewertet Massenaktionen streng – niedrig halten"),
+    ("max_unfollows_per_day", "Max. pro 24 Stunden", ""),
+    ("unfollow_delay_min", "Pause min. (s)", "Zufällige Pause zwischen zwei Aktionen"),
+    ("unfollow_delay_max", "Pause max. (s)", ""),
+    ("max_consecutive_errors", "Stopp nach Fehlern in Folge", ""),
 ]
 
 
@@ -38,51 +37,80 @@ class SettingsView(BaseView):
         super().__init__(master, app)
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
+
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        header.grid_columnconfigure(0, weight=1)
+        header.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(header, text="Einstellungen", font=font(26, True)).grid(
             row=0, column=0, sticky="w")
         self.account_label = ctk.CTkLabel(header, text="", font=font(13),
                                           text_color=COLORS["muted"])
-        self.account_label.grid(row=0, column=1, sticky="e")
+        self.account_label.grid(row=0, column=1, sticky="e", padx=12)
+        ctk.CTkButton(header, text="Einstellungen speichern", width=180,
+                      command=self._save).grid(row=0, column=2, sticky="e")
 
-        scroll = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        scroll.grid(row=1, column=0, sticky="nsew")
-        scroll.grid_columnconfigure(0, weight=1)
+        self.tabs = ctk.CTkTabview(self, fg_color="transparent",
+                                   segmented_button_selected_color=COLORS["accent"],
+                                   segmented_button_selected_hover_color=COLORS["accent_hover"])
+        self.tabs.grid(row=1, column=0, sticky="nsew")
         self.vars: dict[str, ctk.StringVar] = {}
 
-        row = 0
-        for title, fields in SECTIONS:
-            card = ctk.CTkFrame(scroll, fg_color=COLORS["card"], corner_radius=14)
-            card.grid(row=row, column=0, sticky="ew", padx=4, pady=6)
-            card.grid_columnconfigure(2, weight=1)
-            ctk.CTkLabel(card, text=title, font=font(15, True)).grid(
-                row=0, column=0, columnspan=3, sticky="w", padx=18, pady=(14, 6))
-            for index, (key, label, hint) in enumerate(fields, start=1):
-                ctk.CTkLabel(card, text=label).grid(row=index, column=0, sticky="w",
-                                                     padx=(18, 10), pady=4)
-                var = ctk.StringVar()
-                self.vars[key] = var
-                ctk.CTkEntry(card, textvariable=var, width=170).grid(
-                    row=index, column=1, sticky="w", pady=4)
-                limit = HARD_LIMITS.get(key)
-                hint_text = hint + (f"  (zulässig: {limit[0]} – {limit[1]})" if limit else "")
-                ctk.CTkLabel(card, text=hint_text.strip(), text_color=COLORS["muted"],
-                             font=font(12)).grid(row=index, column=2, sticky="w", padx=12)
-            ctk.CTkLabel(card, text="").grid(row=len(fields) + 1, column=0, pady=2)
-            row += 1
+        sync_tab = self.tabs.add("Synchronisierung")
+        sync_tab.grid_columnconfigure(0, weight=1)
+        self._settings_card(sync_tab, "Browser & Synchronisierung", SYNC_FIELDS)
+        ctk.CTkLabel(
+            sync_tab, text="Die Browser-Sprache wird beim nächsten Öffnen eines Accounts wirksam.",
+            font=font(12), text_color=COLORS["muted"], anchor="w",
+        ).grid(row=1, column=0, sticky="w", padx=12, pady=(2, 8))
 
-        ctk.CTkButton(scroll, text="Einstellungen speichern", width=220,
-                      command=self._save).grid(row=row, column=0, sticky="w",
-                                               padx=4, pady=(6, 14))
-        row += 1
+        safety_tab = self.tabs.add("Sicherheitslimits")
+        safety_tab.grid_columnconfigure(0, weight=1)
+        self._settings_card(safety_tab, "Entfolgen", SAFETY_FIELDS)
+        ctk.CTkLabel(
+            safety_tab,
+            text="Die harten Obergrenzen im Code bleiben immer aktiv – auch bei höheren Eingaben.",
+            font=font(12), text_color=COLORS["muted"], anchor="w",
+        ).grid(row=1, column=0, sticky="w", padx=12, pady=(2, 8))
 
-        export_card = ctk.CTkFrame(scroll, fg_color=COLORS["card"], corner_radius=14)
-        export_card.grid(row=row, column=0, sticky="ew", padx=4, pady=6)
-        ctk.CTkLabel(export_card, text="Datenexport (ausgewählter Account)",
-                     font=font(15, True)).pack(anchor="w", padx=18, pady=(14, 6))
-        buttons = ctk.CTkFrame(export_card, fg_color="transparent")
+        data_tab = self.tabs.add("Daten & Protokoll")
+        data_tab.grid_columnconfigure(0, weight=1)
+        data_tab.grid_rowconfigure(1, weight=1)
+        self._build_export_card(data_tab)
+        self._build_log_card(data_tab)
+
+        self.tabs.set("Synchronisierung")
+        self._load_values()
+        self._load_log()
+
+    # ------------------------------------------------------------------ Aufbau
+    def _settings_card(self, parent, title: str, fields: list[tuple[str, str, str]]) -> None:
+        card = ctk.CTkFrame(parent, fg_color=COLORS["card"], corner_radius=14)
+        card.grid(row=0, column=0, sticky="ew", padx=6, pady=(8, 6))
+        card.grid_columnconfigure(2, weight=1)
+        ctk.CTkLabel(card, text=title, font=font(15, True)).grid(
+            row=0, column=0, columnspan=3, sticky="w", padx=18, pady=(14, 6))
+        for index, (key, label, hint) in enumerate(fields, start=1):
+            ctk.CTkLabel(card, text=label).grid(row=index, column=0, sticky="w",
+                                                 padx=(18, 10), pady=4)
+            var = ctk.StringVar()
+            self.vars[key] = var
+            ctk.CTkEntry(card, textvariable=var, width=180).grid(
+                row=index, column=1, sticky="w", pady=4)
+            limit = HARD_LIMITS.get(key)
+            hint_text = hint + (f"  (zulässig: {limit[0]} – {limit[1]})" if limit else "")
+            ctk.CTkLabel(card, text=hint_text.strip(), text_color=COLORS["muted"],
+                         font=font(12)).grid(row=index, column=2, sticky="w", padx=12)
+        ctk.CTkLabel(card, text="").grid(row=len(fields) + 1, column=0, pady=2)
+
+    def _build_export_card(self, parent) -> None:
+        card = ctk.CTkFrame(parent, fg_color=COLORS["card"], corner_radius=14)
+        card.grid(row=0, column=0, sticky="ew", padx=6, pady=(8, 6))
+        ctk.CTkLabel(card, text="Datenexport", font=font(15, True)).pack(
+            anchor="w", padx=18, pady=(14, 2))
+        ctk.CTkLabel(card, text="Gilt für den ausgewählten Account.",
+                     font=font(12), text_color=COLORS["muted"]).pack(
+            anchor="w", padx=18, pady=(0, 8))
+        buttons = ctk.CTkFrame(card, fg_color="transparent")
         buttons.pack(anchor="w", padx=14, pady=(0, 14))
         for text, command in (("Follower (CSV)", lambda: self._export_list("followers")),
                               ("Following (CSV)", lambda: self._export_list("following")),
@@ -90,14 +118,17 @@ class SettingsView(BaseView):
                               ("Alles (JSON)", self._export_json)):
             ctk.CTkButton(buttons, text=text, width=160, fg_color=COLORS["card_hover"],
                           hover_color=COLORS["border"], command=command).pack(side="left", padx=4)
-        row += 1
 
-        log_card = ctk.CTkFrame(scroll, fg_color=COLORS["card"], corner_radius=14)
-        log_card.grid(row=row, column=0, sticky="ew", padx=4, pady=6)
-        ctk.CTkLabel(log_card, text="Protokolle (letzte 200 Aktionen des Accounts)",
-                     font=font(15, True)).pack(anchor="w", padx=18, pady=(14, 6))
-        bar = ctk.CTkFrame(log_card, fg_color="transparent")
-        bar.pack(anchor="w", padx=14)
+    def _build_log_card(self, parent) -> None:
+        card = ctk.CTkFrame(parent, fg_color=COLORS["card"], corner_radius=14)
+        card.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
+        card.grid_columnconfigure(0, weight=1)
+        card.grid_rowconfigure(2, weight=1)
+        ctk.CTkLabel(card, text="Protokolle (letzte 200 Aktionen des Accounts)",
+                     font=font(15, True)).grid(row=0, column=0, sticky="w",
+                                               padx=18, pady=(14, 6))
+        bar = ctk.CTkFrame(card, fg_color="transparent")
+        bar.grid(row=1, column=0, sticky="w", padx=14)
         ctk.CTkButton(bar, text="Aktualisieren", width=130, fg_color=COLORS["card_hover"],
                       hover_color=COLORS["border"], command=self._load_log).pack(
             side="left", padx=4)
@@ -107,12 +138,9 @@ class SettingsView(BaseView):
         ctk.CTkButton(bar, text="Log-Ordner öffnen", width=150, fg_color=COLORS["card_hover"],
                       hover_color=COLORS["border"], command=self._open_log_dir).pack(
             side="left", padx=4)
-        self.log_box = ctk.CTkTextbox(log_card, height=260, font=("Consolas", 12))
-        self.log_box.pack(fill="x", padx=18, pady=(10, 16))
+        self.log_box = ctk.CTkTextbox(card, height=260, font=("Consolas", 12))
+        self.log_box.grid(row=2, column=0, sticky="nsew", padx=18, pady=(10, 16))
         self.log_box.configure(state="disabled")
-
-        self._load_values()
-        self._load_log()
 
     # ------------------------------------------------------------------ Werte
     def _load_values(self) -> None:

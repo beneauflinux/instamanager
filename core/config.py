@@ -33,7 +33,6 @@ DEFAULT_SETTINGS: dict = {
     "scroll_delay_min": 1.2,      # Sekunden zwischen zwei Scroll-Schritten beim Auslesen
     "scroll_delay_max": 2.6,
     "max_consecutive_errors": 3,
-    "login_timeout_minutes": 15,
 }
 
 # Harte Grenzen (min, max): Selbst über die Einstellungen können diese nicht überschritten werden.
@@ -45,7 +44,6 @@ HARD_LIMITS: dict = {
     "scroll_delay_min": (0.8, 10.0),
     "scroll_delay_max": (1.0, 20.0),
     "max_consecutive_errors": (1, 5),
-    "login_timeout_minutes": (2, 60),
 }
 
 

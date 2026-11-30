@@ -24,7 +24,7 @@ from typing import Callable
 
 from core.config import INSTAGRAM_URL
 from core.errors import (AccountNotFoundError, AppError, BrowserClosedError, ConfigurationError,
-                         ConnectionLostError, LoginTimeoutError, NotLoggedInError, OperationCancelled,
+                         ConnectionLostError, NotLoggedInError, OperationCancelled,
                          OwnProfileMismatchError, PageLoadError, SecurityCheckError)
 from core.models import CollectionResult, UnfollowOutcome
 from core.utils import normalize_username, parse_count
@@ -377,23 +377,6 @@ class InstagramBrowser:
             raise BrowserClosedError()
         if status == "logged_out":
             raise NotLoggedInError()
-
-    @_guard
-    def wait_for_login(self, stop_event: Event, timeout_s: float) -> None:
-        """Wartet, bis der Benutzer sich manuell angemeldet hat (inkl. 2FA etc.)."""
-        deadline = time.monotonic() + timeout_s
-        while True:
-            if stop_event.is_set():
-                raise OperationCancelled("Anmeldung abgebrochen.")
-            status = self.session_status()
-            if status == "closed":
-                raise BrowserClosedError()
-            if status == "logged_in":
-                self._pause(stop_event, 2.5, 3.5)  # Dem Benutzer Zeit für Folgedialoge geben
-                return
-            if time.monotonic() > deadline:
-                raise LoginTimeoutError()
-            self._wait(1000)
 
     # ------------------------------------------------------------------ Hilfsfunktionen
     def _wait(self, ms: int) -> None:

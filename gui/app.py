@@ -101,15 +101,17 @@ class App(ctk.CTk):
         self.accounts_panel.pack(fill="x")
 
         ctk.CTkFrame(inner, height=1, fg_color=COLORS["border"]).pack(fill="x", pady=10)
+        ctk.CTkLabel(inner, text="MENÜ", font=font(11, True),
+                     text_color=COLORS["muted"]).pack(anchor="w", padx=4, pady=(0, 4))
 
         self.nav_buttons: dict[str, ctk.CTkButton] = {}
         for key, label in NAV_ITEMS:
             button = ctk.CTkButton(
-                inner, text=label, anchor="w", height=38, corner_radius=9,
+                inner, text=label, anchor="w", height=36, corner_radius=9,
                 fg_color="transparent", hover_color=COLORS["card_hover"],
                 text_color=COLORS["text"], font=font(13),
                 command=lambda name=key: self.show_view(name))
-            button.pack(fill="x", pady=2)
+            button.pack(fill="x", pady=1)
             self.nav_buttons[key] = button
 
         ctk.CTkLabel(
