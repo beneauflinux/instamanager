@@ -408,9 +408,10 @@ class LegacyMigrationTests(DbTestCase):
 
 
 class FakeCollectBrowser:
-    def __init__(self, followers, following):
+    def __init__(self, followers, following, complete=True):
         self.followers = followers
         self.following = following
+        self.complete = complete
         self.verified = None
 
     def ensure_logged_in(self):
@@ -421,7 +422,7 @@ class FakeCollectBrowser:
 
     def collect_list(self, username, kind, stop_event, progress, delay):
         names = self.followers if kind == "followers" else self.following
-        return CollectionResult(sorted(names), len(names), True)
+        return CollectionResult(sorted(names), len(names), self.complete)
 
 
 class FollowerManagerTests(DbTestCase):
@@ -464,6 +465,73 @@ class FollowerManagerTests(DbTestCase):
         self.assertEqual((stats["followers"], stats["following"], stats["mutual"],
                           stats["non_followers"], stats["fans"]), (2, 2, 1, 1, 1))
         self.assertEqual(stats["last_sync"]["source"], "export")
+
+
+class RelationshipHistoryTests(DbTestCase):
+    def setUp(self):
+        super().setUp()
+        self.make_account("a", "alice")
+        self.make_account("b", "bob")
+        self.progress = lambda message, fraction=None: None
+
+    def test_first_snapshot_creates_no_events(self):
+        self.db.replace_relationships("a", ["x", "y"], ["y", "z"])
+        self.assertEqual(self.db.list_relationship_events("a"), [])
+        self.assertEqual(self.db.count_relationship_events("a"), 0)
+
+    def test_changes_are_recorded_per_account_and_filterable(self):
+        self.db.replace_relationships("a", ["x", "y"], ["y", "z"])
+        summary = self.db.replace_relationships("a", ["x", "z"], ["y"])
+        self.assertEqual(summary["followers_lost"], 1)
+        self.assertEqual(summary["followers_gained"], 1)
+        self.assertEqual(summary["following_lost"], 1)
+        self.assertEqual(summary["following_gained"], 0)
+        events = {(e["list_type"], e["direction"], e["username"])
+                  for e in self.db.list_relationship_events("a")}
+        self.assertEqual(events, {("followers", "lost", "y"),
+                                  ("followers", "gained", "z"),
+                                  ("following", "lost", "z")})
+        lost = self.db.list_relationship_events("a", "followers_lost")
+        self.assertEqual([(e["direction"], e["username"]) for e in lost], [("lost", "y")])
+        self.assertEqual(self.db.list_relationship_events("a", limit=1)[0]["username"], "z")
+        self.assertEqual(self.db.list_relationship_events("b"), [])
+        self.db.delete_account("a")
+        self.assertEqual(self.db.list_relationship_events("a"), [])
+
+    def test_incomplete_snapshot_does_not_fake_events(self):
+        fm = FollowerManager(self.db)
+        fm.sync_from_browser("a", FakeCollectBrowser(["x", "y"], ["y", "z"]),
+                             threading.Event(), self.progress)
+        self.assertEqual(self.db.list_relationship_events("a"), [])
+        # Unvollständiger Lauf darf keine "entfolgt"-Ereignisse erzeugen.
+        fm.sync_from_browser("a", FakeCollectBrowser(["x"], ["y"], complete=False),
+                             threading.Event(), self.progress)
+        self.assertEqual(self.db.list_relationship_events("a"), [])
+        # Der nächste vollständige Lauf stellt den Ausgangsstand wieder her …
+        fm.sync_from_browser("a", FakeCollectBrowser(["x"], ["y"]),
+                             threading.Event(), self.progress)
+        self.assertEqual(self.db.list_relationship_events("a"), [])
+        # … danach werden Änderungen wieder erkannt.
+        fm.sync_from_browser("a", FakeCollectBrowser(["x", "neu"], ["y"]),
+                             threading.Event(), self.progress)
+        events = self.db.list_relationship_events("a")
+        self.assertEqual([(e["list_type"], e["direction"], e["username"]) for e in events],
+                         [("followers", "gained", "neu")])
+
+    def test_export_import_uses_history_too(self):
+        fm = FollowerManager(self.db)
+        self.db.replace_relationships("a", ["x", "y"], ["x"])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "followers_1.json").write_text(json.dumps([
+                {"string_list_data": [{"value": "x", "href": "https://www.instagram.com/x"}]},
+            ]), "utf-8")
+            (Path(tmp) / "following.json").write_text(json.dumps({"relationships_following": [
+                {"string_list_data": [{"href": "https://www.instagram.com/_u/x"}]},
+            ]}), "utf-8")
+            fm.import_from_export("a", tmp)
+        events = {(e["direction"], e["username"])
+                  for e in self.db.list_relationship_events("a", "followers_lost")}
+        self.assertEqual(events, {("lost", "y")})
 
 
 class FakeBrowser:
@@ -519,6 +587,10 @@ class UnfollowManagerTests(DbTestCase):
         self.assertEqual(self.fm.get_comparison("acc1").not_following_back, [])
         statuses = [r["status"] for r in self.db.recent_actions(account_id="acc1")]
         self.assertEqual(statuses.count("success"), 2)
+        lost = {(e["direction"], e["username"])
+                for e in self.db.list_relationship_events("acc1", "following_lost")}
+        self.assertIn(("lost", "b"), lost)
+        self.assertIn(("lost", "c"), lost)
 
     def test_whitelist_is_rechecked_right_before_action(self):
         self.load([], ["x", "y", "z"])

@@ -80,10 +80,29 @@ CREATE TABLE IF NOT EXISTS action_log (
 );
 CREATE INDEX IF NOT EXISTS idx_action_log_account_ts
     ON action_log (account_id, ts);
+CREATE TABLE IF NOT EXISTS relationship_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    ts         REAL NOT NULL,
+    list_type  TEXT NOT NULL CHECK (list_type IN ('followers', 'following')),
+    direction  TEXT NOT NULL CHECK (direction IN ('gained', 'lost')),
+    username   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_relationship_events_account
+    ON relationship_events (account_id, id DESC);
 """
 
 LIST_TYPES = ("followers", "following")
 CATEGORIES = ("mutual", "not_following_back", "fans")
+
+# Ereignisse im Beziehungsverlauf: Schlüssel -> (Liste, Richtung).
+HISTORY_KINDS = {
+    "followers_lost": ("followers", "lost"),      # hat dir entfolgt
+    "followers_gained": ("followers", "gained"),  # neuer Follower
+    "following_lost": ("following", "lost"),      # du folgst nicht mehr
+    "following_gained": ("following", "gained"),  # du folgst jetzt
+}
 
 
 class Database:
@@ -282,19 +301,67 @@ class Database:
 
     # ------------------------------------------------------------------ Follower / Following
     def replace_relationships(self, account_id: str, followers: list[str],
-                              following: list[str]) -> None:
+                              following: list[str], record_events: bool = True) -> dict:
+        """Ersetzt beide Listen und schreibt Änderungen in den Verlauf.
+
+        `record_events=False` ist für unvollständige Synchronisierungen gedacht: Dann
+        entstehen keine falschen Ereignisse, und der Ausgangsstand wird als unsicher
+        markiert, damit auch der nächste Abgleich nicht gegen unvollständige Daten läuft.
+        Gibt die Anzahl erkannter Änderungen zurück (Schlüssel siehe HISTORY_KINDS).
+        """
+        new_lists = {"followers": set(followers), "following": set(following)}
+        summary = {kind: 0 for kind in HISTORY_KINDS}
+        created_at, ts = now_iso(), time.time()
         with self._tx() as conn:
+            old_lists = {
+                list_type: {row["username"] for row in conn.execute(
+                    "SELECT username FROM relationships WHERE account_id = ? AND list_type = ?",
+                    (account_id, list_type))}
+                for list_type in LIST_TYPES
+            }
+            events: list[tuple] = []
+            for list_type in LIST_TYPES:
+                baseline = conn.execute(
+                    "SELECT value FROM meta WHERE key = ?",
+                    (self._baseline_key(account_id, list_type),),
+                ).fetchone()
+                # Nur gegen einen bekannten, vollständigen Stand vergleichen.
+                if not record_events or baseline is None or baseline["value"] != "1":
+                    continue
+                for direction, names in (
+                        ("gained", new_lists[list_type] - old_lists[list_type]),
+                        ("lost", old_lists[list_type] - new_lists[list_type])):
+                    for username in sorted(names):
+                        events.append((account_id, created_at, ts, list_type,
+                                       direction, username))
+                        summary[f"{list_type}_{direction}"] += 1
+            if events:
+                conn.executemany(
+                    "INSERT INTO relationship_events(account_id, created_at, ts, list_type, "
+                    "direction, username) VALUES(?,?,?,?,?,?)", events)
             conn.execute("DELETE FROM relationships WHERE account_id = ?", (account_id,))
             conn.executemany(
                 "INSERT OR IGNORE INTO relationships(account_id, list_type, username) "
                 "VALUES(?, 'followers', ?)",
-                [(account_id, u) for u in followers],
+                [(account_id, u) for u in new_lists["followers"]],
             )
             conn.executemany(
                 "INSERT OR IGNORE INTO relationships(account_id, list_type, username) "
                 "VALUES(?, 'following', ?)",
-                [(account_id, u) for u in following],
+                [(account_id, u) for u in new_lists["following"]],
             )
+            for list_type in LIST_TYPES:
+                conn.execute(
+                    "INSERT INTO meta(key, value) VALUES(?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (self._baseline_key(account_id, list_type),
+                     "1" if record_events else "0"),
+                )
+        return summary
+
+    @staticmethod
+    def _baseline_key(account_id: str, list_type: str) -> str:
+        return f"relationships_baseline:{account_id}:{list_type}"
 
     def get_list(self, account_id: str, list_type: str) -> list[str]:
         if list_type not in LIST_TYPES:
@@ -321,6 +388,45 @@ class Database:
                 "DELETE FROM relationships WHERE account_id = ? AND list_type = ? AND username = ?",
                 (account_id, list_type, username),
             )
+
+    # ------------------------------------------------------------------ Verlauf
+    def add_relationship_event(self, account_id: str, list_type: str, direction: str,
+                               username: str, created_at: str | None = None,
+                               ts: float | None = None) -> None:
+        """Schreibt ein einzelnes Ereignis (z. B. eine sofort ausgeführte Entfolgung)."""
+        if list_type not in LIST_TYPES:
+            raise ValueError(list_type)
+        if direction not in ("gained", "lost"):
+            raise ValueError(direction)
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO relationship_events(account_id, created_at, ts, list_type, "
+                "direction, username) VALUES(?,?,?,?,?,?)",
+                (account_id, created_at or now_iso(), time.time() if ts is None else ts,
+                 list_type, direction, username),
+            )
+
+    def list_relationship_events(self, account_id: str, kind: str | None = None,
+                                 limit: int = 500) -> list[dict]:
+        """Neueste Ereignisse des Accounts, optional gefiltert nach HISTORY_KINDS."""
+        if kind is not None and kind not in HISTORY_KINDS:
+            raise ValueError(kind)
+        sql = "SELECT * FROM relationship_events WHERE account_id = ?"
+        params: list = [account_id]
+        if kind is not None:
+            list_type, direction = HISTORY_KINDS[kind]
+            sql += " AND list_type = ? AND direction = ?"
+            params.extend([list_type, direction])
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(int(limit))
+        return [dict(row) for row in self._query(sql, tuple(params))]
+
+    def count_relationship_events(self, account_id: str) -> int:
+        rows = self._query(
+            "SELECT COUNT(*) AS n FROM relationship_events WHERE account_id = ?",
+            (account_id,),
+        )
+        return int(rows[0]["n"])
 
     # ------------------------------------------------------------------ Vergleichsergebnisse
     def replace_comparison(self, account_id: str, mutual: list[str],

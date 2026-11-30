@@ -16,6 +16,8 @@ vergleichen, auswerten, vorsichtig entfolgen).
   persistenten Browser-Profil.
 - Follower und Following pro Account zählen und vergleichen:
   gegenseitig, „folgen mir nicht zurück“, „ich folge nicht zurück“.
+- Verlauf: neue Follower, „wer hat mir entfolgt?“ und eigene Entfolgungen – wird bei
+  jeder Synchronisierung und jedem Import fortgeschrieben.
 - Offiziellen Instagram-Export (JSON/HTML, ZIP oder Ordner) importieren.
 - Listen durchsuchen, filtern, als CSV exportieren; Gesamtdaten als JSON.
 - Ausnahmeliste (global): geschützte Accounts werden nie automatisch entfolgt.
@@ -56,7 +58,8 @@ oder `start.bat`.
 3. **Jetzt synchronisieren** liest Follower und Following über den Browser aus. Alternativ
    im Dashboard den **Instagram-Export importieren** (zuverlässiger bei großen Accounts).
 4. **Nicht-Follower / Follower / Following** zeigen die Listen des ausgewählten Accounts.
-   Doppelklick öffnet das Profil im normalen Browser.
+   Doppelklick öffnet das Profil im normalen Browser. **Verlauf** zeigt die Änderungen seit
+   dem letzten Abgleich (der erste Abgleich setzt den Ausgangsstand).
 5. **Ausnahmen** schützt Accounts dauerhaft vor automatischem Entfolgen.
 6. **Entfolgen** startet nur nach einer Vorschau, in der das Wort `ENTFOLGEN` eingetippt
    werden muss. Der Stopp-Knopf bricht jederzeit ab.

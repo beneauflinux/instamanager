@@ -185,8 +185,11 @@ class UnfollowManager:
     def _apply_side_effects(self, account_id: str, username: str,
                             outcome: UnfollowOutcome) -> None:
         """Hält die lokalen Daten nach einer Aktion aktuell."""
-        if outcome in (UnfollowOutcome.UNFOLLOWED, UnfollowOutcome.ALREADY_NOT_FOLLOWING,
-                       UnfollowOutcome.NOT_FOUND):
+        if outcome == UnfollowOutcome.UNFOLLOWED:
+            self.db.remove_from_list(account_id, "following", username)
+            # Sofort im Verlauf sichtbar, noch bevor die nächste Synchronisierung läuft.
+            self.db.add_relationship_event(account_id, "following", "lost", username)
+        elif outcome in (UnfollowOutcome.ALREADY_NOT_FOLLOWING, UnfollowOutcome.NOT_FOUND):
             self.db.remove_from_list(account_id, "following", username)
         elif outcome == UnfollowOutcome.FOLLOWS_BACK:
             # Der Account folgt doch zurück – die gespeicherten Daten waren veraltet.

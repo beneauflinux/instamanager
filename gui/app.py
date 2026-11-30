@@ -22,6 +22,7 @@ from gui.accounts import AccountsPanel
 from gui.dashboard import DashboardView
 from gui.dialogs import ExportSourceDialog, UnfollowPreviewDialog
 from gui.followers import FollowersView, FollowingView, NonFollowersView
+from gui.history import HistoryView
 from gui.settings import SettingsView
 from gui.theme import COLORS, apply_treeview_style, font
 from gui.whitelist import WhitelistView
@@ -33,6 +34,7 @@ NAV_ITEMS = [
     ("non_followers", "⚠  Nicht-Follower"),
     ("followers", "♥  Follower"),
     ("following", "➜  Following"),
+    ("history", "↺  Verlauf"),
     ("whitelist", "🛡  Ausnahmen"),
     ("settings", "⚙  Einstellungen"),
 ]
@@ -128,6 +130,7 @@ class App(ctk.CTk):
             "non_followers": NonFollowersView(content, self),
             "followers": FollowersView(content, self),
             "following": FollowingView(content, self),
+            "history": HistoryView(content, self),
             "whitelist": WhitelistView(content, self),
             "settings": SettingsView(content, self),
         }

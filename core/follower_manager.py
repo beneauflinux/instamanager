@@ -59,7 +59,10 @@ class FollowerManager:
         following_names = [u for u in following.usernames if u != own]
         complete = followers.complete and following.complete
 
-        self.db.replace_relationships(account_id, follower_names, following_names)
+        # Bei unvollständigen Listen keine Verlaufs-Ereignisse ableiten (sonst falsche
+        # "entfolgt"-Meldungen); der Ausgangsstand wird dann als unsicher markiert.
+        self.db.replace_relationships(account_id, follower_names, following_names,
+                                      record_events=complete)
         note = "" if complete else (
             "Die Listen konnten nicht vollständig geladen werden – Entfolgen ist gesperrt. "
             "Bitte erneut synchronisieren oder den Instagram-Export importieren.")
