@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.accounts import AccountManager  # noqa: E402
 from core.comparison import compare, split_by_whitelist  # noqa: E402
 from core.config import HARD_LIMITS, clamp_setting  # noqa: E402
+from core.diagnostics import ERROR, INFO, OK, WARNING, run_local_checks  # noqa: E402
 from core.errors import (AccountError, AppError, ConfigurationError,  # noqa: E402
                          ExportFormatError, IncompleteDataError, SecurityCheckError)
 from core.export_parser import parse_export  # noqa: E402
@@ -228,6 +229,18 @@ class DatabaseTests(DbTestCase):
         with self.assertRaises(AccountError):
             self.db.update_account("b", username="ALICE")
         self.assertTrue(self.db.add_account("c", "", "leer"))
+
+    def test_integrity_stats_and_tables(self):
+        self.make_account("a", "alice")
+        self.db.replace_relationships("a", ["x"], ["y"])
+        self.assertIn("relationship_events", self.db.table_names())
+        self.assertIn("sync_history", self.db.table_names())
+        self.assertEqual(self.db.integrity_check(), "ok")
+        stats = self.db.stats()
+        self.assertEqual(stats["accounts"], 1)
+        self.assertEqual(stats["usernames"], 1)
+        self.assertEqual(stats["relationships"], 2)
+        self.assertEqual(stats["events"], 0)
 
     def test_meta_roundtrip(self):
         self.assertIsNone(self.db.get_meta("x"))
@@ -677,6 +690,47 @@ class UnfollowManagerTests(DbTestCase):
         _, report = self.run_plan(browser)
         self.assertEqual(browser.calls, ["a"])
         self.assertEqual(report.stopped_reason, "Vom Benutzer gestoppt.")
+
+
+class DiagnosticsTests(DbTestCase):
+    def setUp(self):
+        super().setUp()
+        self.make_account("a", "alice")
+        self.make_account("b", "bob")
+
+    def run_checks(self, sessions):
+        return run_local_checks(
+            self.db, sessions, check_browser=False,
+            data_dir=self.dir / "data", profiles_dir=self.dir / "profiles",
+            logs_dir=self.dir / "logs")
+
+    def test_local_checks_cover_all_areas_and_flag_logged_out_session(self):
+        checks = self.run_checks({"a": "logged_in", "b": "logged_out"})
+        by_name = {check.name: check for check in checks}
+        self.assertEqual(by_name["Python"].status, OK)
+        self.assertEqual(by_name["Playwright"].status, OK)
+        self.assertEqual(by_name["Integrität"].status, OK)
+        self.assertEqual(by_name["Schema"].status, OK)
+        self.assertEqual(by_name["@alice"].status, OK)
+        self.assertEqual(by_name["@bob"].status, WARNING)
+        self.assertIn("anmelden", by_name["@bob"].hint.lower())
+        self.assertEqual(by_name["Datenordner"].status, OK)
+        self.assertTrue((self.dir / "data").is_dir())
+        self.assertEqual({check.area for check in checks},
+                         {"System", "Datenbank", "Dateien", "Sessions"})
+
+    def test_no_open_session_is_only_information(self):
+        checks = self.run_checks({})
+        session_checks = [check for check in checks if check.area == "Sessions"]
+        self.assertEqual([check.status for check in session_checks], [INFO])
+        self.assertIn("Keine Browser-Sessions", session_checks[0].detail)
+
+    def test_missing_username_is_reported(self):
+        self.db.add_account("c", "", "Account 3")
+        checks = self.run_checks({})
+        accounts_check = next(check for check in checks if check.name == "Accounts")
+        self.assertEqual(accounts_check.status, WARNING)
+        self.assertIn("1 von 3", accounts_check.detail)
 
 
 class FakeSessionBrowser:

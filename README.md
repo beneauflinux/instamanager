@@ -21,6 +21,9 @@ vergleichen, auswerten, vorsichtig entfolgen).
 - Batch-Sync: alle bereits geöffneten Accounts nacheinander synchronisieren, mit Fortschritt
   pro Account und Zusammenfassung. Fehlende Logins oder ein Fehler bei einem Account
   stoppen die übrigen nicht.
+- Diagnose/Selbsttest: prüft Playwright und Chromium, Datenbank-Integrität, Ordner und
+  offene Sessions. Der Oberflächentest erkennt, ob Profilkopf, Follower-Zähler und
+  Listen-Dialog von Instagram noch wie erwartet aufgebaut sind, und gibt klare Hinweise.
 - Offiziellen Instagram-Export (JSON/HTML, ZIP oder Ordner) importieren.
 - Listen durchsuchen, filtern, als CSV exportieren; Gesamtdaten als JSON.
 - Ausnahmeliste (global): geschützte Accounts werden nie automatisch entfolgt.
@@ -66,6 +69,8 @@ oder `start.bat`.
    Doppelklick öffnet das Profil im normalen Browser. **Verlauf** zeigt die Änderungen seit
    dem letzten Abgleich (der erste Abgleich setzt den Ausgangsstand).
 5. **Ausnahmen** schützt Accounts dauerhaft vor automatischem Entfolgen.
+   **Diagnose** prüft die Installation und – für den ausgewählten Account – die
+   Instagram-Oberfläche. Der Test ändert nichts und öffnet bei Bedarf den Browser.
 6. **Entfolgen** startet nur nach einer Vorschau, in der das Wort `ENTFOLGEN` eingetippt
    werden muss. Der Stopp-Knopf bricht jederzeit ab.
 

@@ -16,3 +16,6 @@ class BaseView(ctk.CTkFrame):
 
     def refresh_state(self) -> None:
         """Aktualisiert Schaltflächen/Anzeigen (Verbindungs- und Busy-Status)."""
+
+    def on_show(self) -> None:
+        """Wird aufgerufen, wenn die Ansicht sichtbar wird (z. B. für teure Prüfungen)."""

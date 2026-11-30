@@ -20,6 +20,7 @@ from core.whitelist_manager import WhitelistManager
 from database.database import Database
 from gui.accounts import AccountsPanel
 from gui.dashboard import DashboardView
+from gui.diagnostics import DiagnosticsView
 from gui.dialogs import ExportSourceDialog, UnfollowPreviewDialog
 from gui.followers import FollowersView, FollowingView, NonFollowersView
 from gui.history import HistoryView
@@ -37,6 +38,7 @@ NAV_ITEMS = [
     ("history", "↺  Verlauf"),
     ("whitelist", "🛡  Ausnahmen"),
     ("settings", "⚙  Einstellungen"),
+    ("diagnostics", "🩺  Diagnose"),
 ]
 
 
@@ -109,11 +111,11 @@ class App(ctk.CTk):
         self.nav_buttons: dict[str, ctk.CTkButton] = {}
         for key, label in NAV_ITEMS:
             button = ctk.CTkButton(
-                inner, text=label, anchor="w", height=36, corner_radius=9,
+                inner, text=label, anchor="w", height=32, corner_radius=9,
                 fg_color="transparent", hover_color=COLORS["card_hover"],
                 text_color=COLORS["text"], font=font(13),
                 command=lambda name=key: self.show_view(name))
-            button.pack(fill="x", pady=1)
+            button.pack(fill="x")
             self.nav_buttons[key] = button
 
         ctk.CTkLabel(
@@ -133,6 +135,7 @@ class App(ctk.CTk):
             "history": HistoryView(content, self),
             "whitelist": WhitelistView(content, self),
             "settings": SettingsView(content, self),
+            "diagnostics": DiagnosticsView(content, self),
         }
         for view in self.views.values():
             view.grid(row=0, column=0, sticky="nsew")
@@ -153,9 +156,11 @@ class App(ctk.CTk):
         self.stop_button.grid(row=0, column=2, padx=(10, 26))
 
     def show_view(self, key: str) -> None:
-        self.views[key].tkraise()
+        view = self.views[key]
+        view.tkraise()
         for name, button in self.nav_buttons.items():
             button.configure(fg_color=COLORS["accent"] if name == key else "transparent")
+        view.on_show()
 
     # ------------------------------------------------------------------ Account-Zustand
     @property
@@ -330,6 +335,40 @@ class App(ctk.CTk):
             self._active_account_id = None
             if on_error:
                 on_error(exc)
+
+        self.worker.submit(account["id"], job, done, failed)
+        return True
+
+    def run_ui_self_test(self, on_result) -> bool:
+        """Testet die Instagram-Oberfläche des ausgewählten Accounts (nur lesend).
+
+        on_result(checks, None) bei Erfolg, on_result(None, fehler) bei Abbruch.
+        """
+        if self.busy:
+            on_result(None, RuntimeError("Es läuft bereits ein Vorgang."))
+            return False
+        account = self.account
+        if account is None:
+            on_result(None, RuntimeError("Bitte wähle zuerst einen Account aus."))
+            return False
+        username = (account.get("username") or "").strip()
+        if not username:
+            on_result(None, RuntimeError(
+                "Für diesen Account ist noch kein Instagram-Username gespeichert. "
+                "Bitte öffne ihn und melde dich an oder benenne ihn um."))
+            return False
+        self._set_busy(True, f"Teste Instagram-Oberfläche für @{username} …")
+
+        def job(browser, _stop_event):
+            return browser.run_ui_self_test(username)
+
+        def done(result) -> None:
+            self._set_busy(False)
+            on_result(result, None)
+
+        def failed(exc) -> None:
+            self._set_busy(False)
+            on_result(None, exc)
 
         self.worker.submit(account["id"], job, done, failed)
         return True

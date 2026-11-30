@@ -23,6 +23,7 @@ from threading import Event
 from typing import Callable
 
 from core.config import INSTAGRAM_URL
+from core.diagnostics import DiagnosticCheck, ERROR, OK, WARNING
 from core.errors import (AccountNotFoundError, AppError, BrowserClosedError, ConfigurationError,
                          ConnectionLostError, NotLoggedInError, OperationCancelled,
                          OwnProfileMismatchError, PageLoadError, SecurityCheckError)
@@ -246,8 +247,11 @@ class InstagramBrowser:
         return self._context
 
     @_guard
-    def start(self) -> None:
-        """Öffnet ein sichtbares Chromium-Fenster mit dem persistenten Profil des Accounts."""
+    def start(self, headless: bool = False) -> None:
+        """Öffnet ein Chromium-Fenster mit dem persistenten Profil des Accounts.
+
+        `headless=True` wird nur für Tests der Diagnose verwendet.
+        """
         if not PLAYWRIGHT_AVAILABLE:
             raise ConfigurationError(
                 "Playwright ist nicht installiert. Bitte ausführen: pip install -r requirements.txt")
@@ -262,7 +266,7 @@ class InstagramBrowser:
         try:
             self._context = self._pw.chromium.launch_persistent_context(
                 user_data_dir=str(self.profile_path),
-                headless=False,
+                headless=headless,
                 locale=self.locale,
                 viewport={"width": 1280, "height": 860},
             )
@@ -471,6 +475,77 @@ class InstagramBrowser:
             raise PageLoadError("Das Profil konnte nicht geladen werden.")
         if self._profile_state() in ("following", "not_following", "requested"):
             raise OwnProfileMismatchError()
+
+    # ------------------------------------------------------------------ Selbsttest
+    @_guard
+    def run_ui_self_test(self, username: str) -> list[DiagnosticCheck]:
+        """Prüft die Elemente, die die App für Sync und Entfolgen benötigt – ohne etwas zu ändern.
+
+        Öffnet das eigene Profil, sucht beide Zähler und öffnet die Listen einmal kurz, um
+        zu erkennen, ob Instagrams Oberfläche noch zu den Selektoren passt.
+        """
+        area = "Instagram-Oberfläche"
+        checks: list[DiagnosticCheck] = []
+        self.ensure_logged_in()
+        response = self._goto(f"{INSTAGRAM_URL}{username}/")
+        if self._is_not_found(response):
+            return [DiagnosticCheck(
+                area, "Profil", ERROR, f"@{username} wurde nicht gefunden.",
+                "Username prüfen oder den Account über „Umbenennen“ korrigieren.")]
+        if not self._wait_for_header():
+            return [DiagnosticCheck(
+                area, "Profilkopf", ERROR, "Der Profilkopf wurde nicht erkannt.",
+                "Instagram hat die Oberfläche vermutlich geändert oder die Seite wurde "
+                "blockiert. Bitte weder synchronisieren noch entfolgen; den Instagram-Export "
+                "importieren und auf ein Programm-Update warten.")]
+        checks.append(DiagnosticCheck(area, "Profilkopf", OK,
+                                      "Profilseite und Profilkopf erkannt."))
+
+        found_stat = False
+        for kind, label in (("followers", "Follower-Zähler"),
+                            ("following", "Following-Zähler")):
+            stat = self._find_stat(kind, timeout_s=8.0)
+            if stat is None:
+                checks.append(DiagnosticCheck(
+                    area, label, ERROR, "Zähler nicht gefunden.",
+                    "Instagram hat die Oberfläche vermutlich geändert. Sync und Entfolgen "
+                    "können unvollständig sein; bitte den Instagram-Export importieren."))
+                continue
+            found_stat = True
+            text = (stat.get("text") or "").strip()
+            checks.append(DiagnosticCheck(area, label, OK, f"Gefunden: „{text[:60]}“"))
+            try:
+                self._page.locator(f"[data-igm-stat='{kind}']").first.click(timeout=8000)
+                self._page.wait_for_selector("div[role='dialog']", timeout=10000)
+                self._wait(1200)
+                names = self._page.evaluate(_JS_EXTRACT_NAMES) or []
+                checks.append(DiagnosticCheck(
+                    area, f"{label}-Dialog", OK if names else WARNING,
+                    (f"Liste geöffnet, {len(names)} Namen gelesen." if names
+                     else "Liste geöffnet, aber keine Namen erkannt."),
+                    "" if names else
+                    "Die Listen werden evtl. unvollständig gelesen. Bitte den Instagram-Export "
+                    "importieren und auf ein Programm-Update warten."))
+            except PlaywrightError as exc:
+                message = str(exc).splitlines()[0][:150] if str(exc) else type(exc).__name__
+                checks.append(DiagnosticCheck(
+                    area, f"{label}-Dialog", ERROR,
+                    f"Liste ließ sich nicht öffnen: {message}",
+                    "Instagram hat die Oberfläche vermutlich geändert; bitte weder "
+                    "synchronisieren noch entfolgen und den Instagram-Export importieren."))
+            finally:
+                try:
+                    self._page.keyboard.press("Escape")
+                    self._wait(500)
+                except PlaywrightError:
+                    pass
+
+        if not found_stat:
+            checks.append(DiagnosticCheck(
+                area, "Listen", ERROR, "Keiner der beiden Zähler wurde gefunden.",
+                "Ohne Zähler kann die App keine Listen auslesen. Bitte den Instagram-Export "
+                "importieren und auf ein Programm-Update warten."))
+        return checks
 
     # ------------------------------------------------------------------ Listen auslesen
     @staticmethod

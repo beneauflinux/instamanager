@@ -140,6 +140,30 @@ class Database:
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
 
+    def integrity_check(self) -> str:
+        """SQLite-Integritätsprüfung ("ok" oder eine Fehlerbeschreibung)."""
+        rows = self._query("PRAGMA integrity_check")
+        return str(rows[0][0]) if rows else "unbekannt"
+
+    def table_names(self) -> set[str]:
+        return {row["name"] for row in self._query(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+    def stats(self) -> dict:
+        """Kurze Inhaltsstatistik für die Diagnose-Ansicht."""
+        def count(table: str) -> int:
+            return int(self._query(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"])
+
+        accounts = self.list_accounts()
+        return {
+            "accounts": len(accounts),
+            "usernames": sum(1 for a in accounts if (a.get("username") or "").strip()),
+            "relationships": count("relationships"),
+            "syncs": count("sync_history"),
+            "actions": count("action_log"),
+            "events": count("relationship_events"),
+        }
+
     # ------------------------------------------------------------------ Meta
     def get_meta(self, key: str) -> str | None:
         rows = self._query("SELECT value FROM meta WHERE key = ?", (key,))
