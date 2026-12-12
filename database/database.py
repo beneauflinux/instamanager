@@ -500,6 +500,19 @@ class Database:
         data["complete"] = bool(data["complete"])
         return data
 
+    def last_complete_sync(self, account_id: str) -> dict | None:
+        """Letzter vollständiger Sync – auch wenn danach unvollständige Versuche kamen."""
+        rows = self._query(
+            "SELECT * FROM sync_history WHERE account_id = ? AND complete = 1 "
+            "ORDER BY id DESC LIMIT 1",
+            (account_id,),
+        )
+        if not rows:
+            return None
+        data = dict(rows[0])
+        data["complete"] = True
+        return data
+
     # ------------------------------------------------------------------ Aktionsprotokoll
     def log_action(self, account_id: str, action: str, username: str | None,
                    status: str, details: str = "", created_at: str | None = None,

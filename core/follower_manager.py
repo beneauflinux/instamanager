@@ -68,8 +68,15 @@ class FollowerManager:
             self.db.replace_relationships(account_id, follower_names, following_names)
             note = ""
         else:
-            note = ("Die Listen konnten nicht vollständig geladen werden. Die zuletzt "
-                    "gespeicherten Follower- und Following-Listen bleiben unverändert. "
+            last_complete = self.db.last_complete_sync(account_id)
+            if last_complete is not None:
+                kept = ("Die zuletzt gespeicherten Follower- und Following-Listen bleiben "
+                        "unverändert (letzter vollständiger Sync: "
+                        f"{last_complete['created_at'].replace('T', ' ')}). ")
+            else:
+                kept = ("Es gibt noch keinen vollständigen Sync; vorhandene Listen bleiben "
+                        "unverändert. ")
+            note = ("Die Listen konnten nicht vollständig geladen werden. " + kept +
                     "Entfolgen ist gesperrt. Bitte erneut synchronisieren oder den "
                     "Instagram-Export importieren.")
         self.db.add_sync(account_id, "browser", len(follower_names), len(following_names),
@@ -119,4 +126,5 @@ class FollowerManager:
             "fans": len(comparison.fans),
             "protected": len(self.db.list_whitelist()),
             "last_sync": self.db.last_sync(account_id),
+            "last_complete_sync": self.db.last_complete_sync(account_id),
         }

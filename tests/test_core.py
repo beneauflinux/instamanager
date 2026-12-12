@@ -463,6 +463,8 @@ class FollowerManagerTests(DbTestCase):
         progress = lambda message, fraction=None: None
         fm.sync_from_browser("a", FakeCollectBrowser(["x", "y"], ["y", "z"]),
                              threading.Event(), progress)
+        first_sync = self.db.last_sync("a")
+        self.assertTrue(first_sync["complete"])
         before = (self.db.get_list("a", "followers"),
                   self.db.get_list("a", "following"))
 
@@ -472,16 +474,34 @@ class FollowerManagerTests(DbTestCase):
 
         self.assertFalse(summary.complete)
         self.assertIn("unverändert", summary.note)
+        self.assertIn(
+            f"letzter vollständiger Sync: {first_sync['created_at'].replace('T', ' ')}",
+            summary.note)
         self.assertEqual(
             (self.db.get_list("a", "followers"),
              self.db.get_list("a", "following")), before)
         stats = fm.get_stats("a")
         self.assertEqual((stats["followers"], stats["following"],
                           stats["non_followers"], stats["fans"]), (2, 2, 1, 1))
+        self.assertEqual(stats["last_complete_sync"]["created_at"],
+                         first_sync["created_at"])
         last = self.db.last_sync("a")
         self.assertFalse(last["complete"])
         self.assertEqual((last["followers_count"], last["following_count"]), (1, 1))
         self.assertEqual(self.db.list_relationship_events("a"), [])
+
+    def test_incomplete_first_sync_reports_missing_complete_sync(self):
+        self.make_account("a", "alice")
+        fm = FollowerManager(self.db)
+        summary = fm.sync_from_browser(
+            "a", FakeCollectBrowser([], [], complete=False),
+            threading.Event(), lambda message, fraction=None: None)
+        self.assertFalse(summary.complete)
+        self.assertIn("noch keinen vollständigen Sync", summary.note)
+        self.assertIn("vorhandene Listen bleiben unverändert", summary.note)
+        self.assertNotIn("zuletzt gespeicherten", summary.note)
+        self.assertIsNone(fm.get_stats("a")["last_complete_sync"])
+        self.assertEqual(self.db.get_list("a", "followers"), [])
 
     def test_missing_username_is_reported(self):
         self.make_account("a", "")

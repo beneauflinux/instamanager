@@ -146,7 +146,15 @@ class DashboardView(BaseView):
         if sync["complete"]:
             text, color = f"{when} · Quelle: {source} · vollständig ✓", COLORS["text"]
         else:
-            text = f"{when} · Quelle: {source} · UNVOLLSTÄNDIG – Entfolgen gesperrt"
+            last_complete = stats["last_complete_sync"]
+            if last_complete is not None:
+                kept = ("Letzter vollständiger Sync: "
+                        f"{last_complete['created_at'].replace('T', ' ')}"
+                        " · Listen bleiben erhalten")
+            else:
+                kept = "Noch kein vollständiger Sync vorhanden"
+            text = (f"{when} · Quelle: {source} · UNVOLLSTÄNDIG – Entfolgen gesperrt\n"
+                    f"{kept}")
             color = COLORS["warning"]
         self.sync_label.configure(text=text, text_color=color)
 
