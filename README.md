@@ -1,38 +1,36 @@
 # Insta Manager
 
-Lokales Windows-Desktop-Programm zur Verwaltung mehrerer Instagram-Accounts und zur
-Auswertung der eigenen Follower. Es vereint den früheren **Instagram Account Manager**
-(persistente Sitzung pro Account) und den **Instagram Follower Manager** (Follower zählen,
-vergleichen, auswerten, vorsichtig entfolgen).
+Lokales Windows-Programm für mehrere Instagram-Accounts und die eigenen Follower.
+Konten, Listen, Verlauf und Browser-Sitzungen bleiben auf dem eigenen Rechner.
+Es gibt keine Cloud und keine gespeicherten Passwörter.
 
 > **Wichtig:** Instagram schränkt automatisierte Zugriffe in seinen Nutzungsbedingungen ein.
 > Instagram kann Konten bei auffälligem Verhalten vorübergehend sperren oder einschränken.
-> Die Nutzung erfolgt auf eigene Verantwortung. Das Programm ist bewusst langsam und
+> Die Nutzung erfolgt auf eigene Verantwortung. Das Programm arbeitet bewusst langsam und
 > konservativ; Sicherheitsprüfungen werden niemals umgangen.
 
 ## Funktionen
 
-- Mehrere Accounts verwalten: hinzufügen, umbenennen, entfernen, jeweils mit eigenem
-  persistenten Browser-Profil.
-- Follower und Following pro Account zählen und vergleichen:
-  gegenseitig, „folgen mir nicht zurück“, „ich folge nicht zurück“.
-- Verlauf: neue Follower, „wer hat mir entfolgt?“ und eigene Entfolgungen – wird bei
+- **Mehrere Accounts:** Jeder Account hat ein eigenes, dauerhaft gespeichertes
+  Browser-Profil. Accounts lassen sich hinzufügen, umbenennen und entfernen.
+- **Follower und Following:** Beide Listen werden über den Browser ausgelesen und
+  gegenübergestellt: gegenseitig, „folgen mir nicht zurück“ und „ich folge nicht zurück“.
+- **Verlauf:** neue Follower, „wer hat mir entfolgt?“ und eigene Entfolgungen – wird bei
   jeder Synchronisierung und jedem Import fortgeschrieben.
-- Batch-Sync: alle bereits geöffneten Accounts nacheinander synchronisieren, mit Fortschritt
-  pro Account und Zusammenfassung. Fehlende Logins oder ein Fehler bei einem Account
-  stoppen die übrigen nicht.
-- Diagnose/Selbsttest: prüft Playwright und Chromium, Datenbank-Integrität, Ordner und
-  offene Sessions. Der Oberflächentest erkennt, ob Profilkopf, Follower-Zähler und
-  Listen-Dialog von Instagram noch wie erwartet aufgebaut sind. Er zählt nur echte
-  Listenzeilen (Status-Button), ignoriert doppelte Avatar-/Username-Links, eingebettete
+- **Batch-Sync:** alle bereits geöffneten Accounts nacheinander synchronisieren, mit
+  Fortschritt pro Account und Zusammenfassung. Ein fehlender Login oder ein Fehler bei
+  einem Account stoppt die übrigen nicht.
+- **Diagnose:** prüft Playwright und Chromium, Datenbank-Integrität, Ordner und offene
+  Sessions. Der Oberflächentest erkennt, ob Profilkopf, Follower-Zähler und Listen-Dialog
+  von Instagram noch wie erwartet aufgebaut sind. Er zählt nur echte Listenzeilen
+  (Status-Schaltfläche), ignoriert doppelte Avatar-/Username-Links, eingebettete
   Mini-Profilkarten sowie „Für dich vorgeschlagen“ und warnt bei Abweichungen zum Zähler.
-- Offiziellen Instagram-Export (JSON/HTML, ZIP oder Ordner) importieren.
-- Listen durchsuchen, filtern, als CSV exportieren; Gesamtdaten als JSON.
-- Ausnahmeliste (global): geschützte Accounts werden nie automatisch entfolgt.
-- Entfolgen nur nach Vorschau und ausdrücklicher Bestätigung, mit Sitzungs-/Tageslimits,
-  Zufallspausen, Stopp bei Warnungen und vollständigem Aktionsprotokoll.
-- Automatische Übernahme der alten Accounts, Follower-Daten und – wenn möglich –
-  der bestehenden Instagram-Sitzungen aus den beiden Vorgängerprogrammen.
+- **Instagram-Export:** offiziellen Export (JSON/HTML, ZIP oder Ordner) importieren.
+- **Listen:** durchsuchen, filtern, als CSV exportieren; Gesamtdaten als JSON – beides
+  unter **Einstellungen → Daten & Protokoll**.
+- **Ausnahmeliste:** geschützte Accounts werden nie automatisch entfolgt.
+- **Entfolgen:** nur nach Vorschau und ausdrücklicher Bestätigung, mit Sitzungs- und
+  Tageslimits, Zufallspausen, Stopp bei Warnungen und vollständigem Aktionsprotokoll.
 
 ## Installation
 
@@ -76,21 +74,6 @@ oder `start.bat`.
 6. **Entfolgen** startet nur nach einer Vorschau, in der das Wort `ENTFOLGEN` eingetippt
    werden muss. Der Stopp-Knopf bricht jederzeit ab.
 
-## Übernahme der alten Programme
-
-Beim ersten Start importiert die App automatisch, sofern vorhanden:
-
-- `InstagramAccountManager/accounts.json` → Account-Liste
-- `instagram_manager/data/instagram_manager.db` → Follower-/Following-Daten, Einstellungen,
-  Sync-Verlauf und Protokoll (zugeordnet zum dort eingetragenen Account)
-- die alten Whitelist-Einträge
-
-Außerdem werden die in den alten Qt-Profilen gespeicherten Instagram-Cookies beim ersten
-Öffnen des jeweiligen Accounts einmalig in die neuen Playwright-Profile übernommen. Das
-gelingt in der Regel ohne erneute Anmeldung; falls Instagram die Sitzung ablehnt, melde dich
-einfach einmal neu an. Die beiden alten Ordner werden **nicht verändert** und bleiben als
-Backup liegen. Sie sind nicht Teil des Repositorys.
-
 ## Daten und Datenschutz
 
 - `data/` enthält die lokale SQLite-Datenbank und die Whitelist.
@@ -98,9 +81,9 @@ Backup liegen. Sie sind nicht Teil des Repositorys.
 - `logs/` enthält technische Protokolle.
 
 Diese Ordner enthalten persönliche Daten und dürfen nicht veröffentlicht oder weitergegeben
-werden. Sie sind in `.gitignore` ausgeschlossen. Entfernte Accounts werden aus der Liste und
-der Datenbank gelöscht; der Browser-Speicher bleibt absichtlich erhalten, damit eine Sitzung
-nicht versehentlich verloren geht.
+werden. Sie sind in `.gitignore` ausgeschlossen. Entfernte Accounts werden aus der Liste
+und der Datenbank gelöscht; der Browser-Speicher
+bleibt absichtlich erhalten, damit eine Sitzung nicht versehentlich verloren geht.
 
 ## Sicherheitskonzept
 
@@ -110,8 +93,9 @@ nicht versehentlich verloren geht.
 - Vor jedem Entfolgen wird das Profil geöffnet und der Zustand geprüft; „Folgt dir“ oder
   unklare Zustände führen zum Überspringen.
 - Harte Obergrenzen für Sitzung, Tag und Pausen; sofortiger Stopp bei Instagram-Warnungen,
-  Abmeldung, Browser-/Verbindungsproblemen oder drei Fehlern in Folge.
-- Jede Aktion landet im lokalen Aktionsprotokoll (einstellbar als CSV exportierbar).
+  Abmeldung, Browser-/Verbindungsproblemen oder der eingestellten Zahl von Fehlern in
+  Folge (Standard: 3).
+- Jede Aktion landet im lokalen Aktionsprotokoll und lässt sich als CSV exportieren.
 
 ## Tests
 
@@ -119,7 +103,7 @@ nicht versehentlich verloren geht.
 python -m unittest discover -s tests -v
 ```
 
-Die Tests decken Account-Verwaltung, Datenisolation, Migration, Export-Parser, Whitelist,
+Die Tests decken Account-Verwaltung, Datenisolation, Import, Export-Parser, Whitelist,
 Vergleich und die Sicherheitslogik des Entfolgens ab. GUI und echte Instagram-Zugriffe werden
 nicht automatisiert getestet.
 
@@ -128,7 +112,7 @@ nicht automatisiert getestet.
 ```
 main.py                 Einstiegspunkt
 browser/                Playwright-Browser und Multi-Account-Worker
-core/                   Accounts, Migration, Follower-Logik, Entfolgen, Export
+core/                   Accounts, Import, Follower-Logik, Entfolgen, Export
 database/               SQLite-Schema und Datenzugriff
 gui/                    CustomTkinter-Oberfläche
 tests/                  Unit-Tests ohne GUI/Browser
