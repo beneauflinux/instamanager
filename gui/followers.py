@@ -6,6 +6,7 @@ from tkinter import messagebox, ttk
 
 import customtkinter as ctk
 
+from core.utils import sync_notice_text
 from gui.base import BaseView
 from gui.theme import COLORS, font
 
@@ -20,7 +21,6 @@ class UserListView(BaseView):
     def __init__(self, master, app):
         super().__init__(master, app)
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(3, weight=1)
         self._items: list[str] = []
         self._followers: set[str] = set()
         self._following: set[str] = set()
@@ -31,8 +31,17 @@ class UserListView(BaseView):
         ctk.CTkLabel(self, text=self.subtitle, font=font(13), text_color=COLORS["muted"]).grid(
             row=1, column=0, sticky="w", pady=(0, 10))
 
+        self.notice = ctk.CTkFrame(self, fg_color=COLORS["card"], corner_radius=8,
+                                   border_width=1, border_color=COLORS["warning"])
+        self.notice_label = ctk.CTkLabel(
+            self.notice, text="", font=font(12), text_color=COLORS["warning"],
+            justify="left", anchor="w", wraplength=720)
+        self.notice_label.pack(fill="x", padx=12, pady=8)
+        self.notice.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        self.notice.grid_remove()
+
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
-        toolbar.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        toolbar.grid(row=3, column=0, sticky="ew", pady=(0, 8))
         self.search_var = ctk.StringVar()
         self.search_var.trace_add("write", lambda *_: self._schedule_filter())
         ctk.CTkEntry(toolbar, textvariable=self.search_var, placeholder_text="Suchen …",
@@ -50,9 +59,9 @@ class UserListView(BaseView):
         self.build_actions(self.actions)
 
         table = ctk.CTkFrame(self, fg_color=COLORS["card"], corner_radius=12)
-        table.grid(row=4, column=0, sticky="nsew")
-        self.grid_rowconfigure(4, weight=1)
-        self.grid_rowconfigure(3, weight=0)
+        table.grid(row=5, column=0, sticky="nsew")
+        self.grid_rowconfigure(5, weight=1)
+        self.grid_rowconfigure(4, weight=0)
         self.tree = ttk.Treeview(table, columns=("user", "status"), show="headings",
                                  style="Dark.Treeview", selectmode="extended")
         self.tree.heading("user", text="Benutzername")
@@ -95,6 +104,19 @@ class UserListView(BaseView):
             self._following = set()
         self._whitelist = self.app.whitelist.snapshot()
         self._reload_items()
+        self._refresh_sync_notice()
+
+    def _refresh_sync_notice(self) -> None:
+        account_id = self.app.account_id
+        text = None
+        if account_id:
+            text = sync_notice_text(self.app.db.last_sync(account_id),
+                                    self.app.db.last_complete_sync(account_id))
+        if text is None:
+            self.notice.grid_remove()
+            return
+        self.notice_label.configure(text=text)
+        self.notice.grid()
 
     def _current_filter(self) -> str:
         return self.filter_button.get() if self.filter_button else ""
@@ -139,7 +161,7 @@ class NonFollowersView(UserListView):
     filters = ("Alle", "Nicht geschützt", "Geschützt")
 
     def build_actions(self, bar) -> None:
-        bar.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+        bar.grid(row=4, column=0, sticky="ew", pady=(0, 8))
         ctk.CTkButton(bar, text="Alle auswählen", width=130, fg_color=COLORS["card_hover"],
                       hover_color=COLORS["border"], command=self.select_all).pack(
             side="left", padx=(0, 8))

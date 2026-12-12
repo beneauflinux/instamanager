@@ -81,3 +81,19 @@ def parse_count(text: str | None) -> int | None:
 
 def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def sync_notice_text(sync: dict | None, last_complete: dict | None) -> str | None:
+    """Dauerhafter Hinweis für die Listenansichten bei unvollständigem Sync."""
+    if sync is None or sync.get("complete"):
+        return None
+    attempt = str(sync.get("created_at") or "").replace("T", " ")
+    if last_complete is not None and last_complete.get("created_at"):
+        retained = ("Letzter vollständiger Sync: "
+                    f"{str(last_complete['created_at']).replace('T', ' ')}. "
+                    "Die Listen bleiben erhalten.")
+    else:
+        retained = ("Es gibt noch keinen vollständigen Sync. Vorhandene Listen bleiben "
+                    "unverändert.")
+    return (f"Letzter Sync-Versuch: {attempt} – unvollständig. {retained} "
+            "Entfolgen ist gesperrt.")

@@ -29,7 +29,8 @@ from core.legacy_migration import (inject_session_cookies, migrate_legacy_data, 
 from core.models import (BatchSyncReport, BatchSyncResult, CollectionResult,  # noqa: E402
                          SyncSummary, UnfollowOutcome)
 from core.unfollow_manager import UnfollowManager  # noqa: E402
-from core.utils import normalize_username, parse_count, split_usernames  # noqa: E402
+from core.utils import (normalize_username, parse_count, split_usernames,  # noqa: E402
+                        sync_notice_text)
 from core.whitelist_manager import WhitelistManager  # noqa: E402
 from database.database import Database  # noqa: E402
 from browser.instagram_browser import InstagramBrowser  # noqa: E402
@@ -62,6 +63,21 @@ class UtilsTests(unittest.TestCase):
         self.assertEqual(parse_count("5 Mitglieder"), 5)
         self.assertIsNone(parse_count("abc"))
         self.assertIsNone(parse_count(None))
+
+    def test_sync_notice_text(self):
+        self.assertIsNone(sync_notice_text(None, None))
+        self.assertIsNone(sync_notice_text(
+            {"complete": True, "created_at": "2026-12-12T10:00:00"}, None))
+        text = sync_notice_text(
+            {"complete": False, "created_at": "2026-12-12T10:00:00"},
+            {"created_at": "2026-11-30T08:36:03"})
+        self.assertIn("Letzter Sync-Versuch: 2026-12-12 10:00:00", text)
+        self.assertIn("Letzter vollständiger Sync: 2026-11-30 08:36:03", text)
+        self.assertIn("Entfolgen ist gesperrt", text)
+        without = sync_notice_text(
+            {"complete": False, "created_at": "2026-12-12T10:00:00"}, None)
+        self.assertIn("noch keinen vollständigen Sync", without)
+        self.assertIn("Vorhandene Listen bleiben unverändert", without)
 
     def test_clamp_setting_respects_hard_limits(self):
         self.assertEqual(clamp_setting("max_unfollows_per_session", 100000),
