@@ -457,6 +457,32 @@ class FollowerManagerTests(DbTestCase):
                           stats["non_followers"], stats["fans"]), (2, 3, 2, 1, 0))
         self.assertEqual(fm.get_stats("b")["followers"], 0)
 
+    def test_incomplete_sync_keeps_existing_lists(self):
+        self.make_account("a", "alice")
+        fm = FollowerManager(self.db)
+        progress = lambda message, fraction=None: None
+        fm.sync_from_browser("a", FakeCollectBrowser(["x", "y"], ["y", "z"]),
+                             threading.Event(), progress)
+        before = (self.db.get_list("a", "followers"),
+                  self.db.get_list("a", "following"))
+
+        summary = fm.sync_from_browser(
+            "a", FakeCollectBrowser(["x"], ["y"], complete=False),
+            threading.Event(), progress)
+
+        self.assertFalse(summary.complete)
+        self.assertIn("unverändert", summary.note)
+        self.assertEqual(
+            (self.db.get_list("a", "followers"),
+             self.db.get_list("a", "following")), before)
+        stats = fm.get_stats("a")
+        self.assertEqual((stats["followers"], stats["following"],
+                          stats["non_followers"], stats["fans"]), (2, 2, 1, 1))
+        last = self.db.last_sync("a")
+        self.assertFalse(last["complete"])
+        self.assertEqual((last["followers_count"], last["following_count"]), (1, 1))
+        self.assertEqual(self.db.list_relationship_events("a"), [])
+
     def test_missing_username_is_reported(self):
         self.make_account("a", "")
         fm = FollowerManager(self.db)
@@ -520,16 +546,19 @@ class RelationshipHistoryTests(DbTestCase):
         fm.sync_from_browser("a", FakeCollectBrowser(["x", "y"], ["y", "z"]),
                              threading.Event(), self.progress)
         self.assertEqual(self.db.list_relationship_events("a"), [])
-        # Unvollständiger Lauf darf keine "entfolgt"-Ereignisse erzeugen.
+        # Unvollständiger Lauf darf keine "entfolgt"-Ereignisse erzeugen und die
+        # gespeicherten Listen nicht verändern.
         fm.sync_from_browser("a", FakeCollectBrowser(["x"], ["y"], complete=False),
                              threading.Event(), self.progress)
         self.assertEqual(self.db.list_relationship_events("a"), [])
-        # Der nächste vollständige Lauf stellt den Ausgangsstand wieder her …
-        fm.sync_from_browser("a", FakeCollectBrowser(["x"], ["y"]),
+        self.assertEqual(self.db.get_list("a", "followers"), ["x", "y"])
+        self.assertEqual(self.db.get_list("a", "following"), ["y", "z"])
+        # Ein vollständiger Lauf mit demselben Stand erzeugt keine Ereignisse.
+        fm.sync_from_browser("a", FakeCollectBrowser(["x", "y"], ["y", "z"]),
                              threading.Event(), self.progress)
         self.assertEqual(self.db.list_relationship_events("a"), [])
-        # … danach werden Änderungen wieder erkannt.
-        fm.sync_from_browser("a", FakeCollectBrowser(["x", "neu"], ["y"]),
+        # Danach werden echte Änderungen wieder erkannt.
+        fm.sync_from_browser("a", FakeCollectBrowser(["x", "y", "neu"], ["y", "z"]),
                              threading.Event(), self.progress)
         events = self.db.list_relationship_events("a")
         self.assertEqual([(e["list_type"], e["direction"], e["username"]) for e in events],

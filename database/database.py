@@ -328,9 +328,9 @@ class Database:
                               following: list[str], record_events: bool = True) -> dict:
         """Ersetzt beide Listen und schreibt Änderungen in den Verlauf.
 
-        `record_events=False` ist für unvollständige Synchronisierungen gedacht: Dann
-        entstehen keine falschen Ereignisse, und der Ausgangsstand wird als unsicher
-        markiert, damit auch der nächste Abgleich nicht gegen unvollständige Daten läuft.
+        `record_events=False` ersetzt die Listen ohne Verlaufs-Ereignisse und markiert den
+        Ausgangsstand als unsicher. Unvollständige Browser-Synchronisierungen rufen diese
+        Funktion nicht mehr auf; sie behalten die zuletzt gespeicherten Listen.
         Gibt die Anzahl erkannter Änderungen zurück (Schlüssel siehe HISTORY_KINDS).
         """
         new_lists = {"followers": set(followers), "following": set(following)}

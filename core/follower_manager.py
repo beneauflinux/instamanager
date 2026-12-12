@@ -37,7 +37,8 @@ class FollowerManager:
                           progress: ProgressFn) -> SyncSummary:
         """Liest Follower und Following im angemeldeten Browser aus.
 
-        Es wird nichts gespeichert, wenn der Vorgang abgebrochen wird oder fehlschlägt.
+        Bei einem Abbruch oder Fehler wird nichts gespeichert. Ein unvollständiger Lauf
+        ersetzt keine gespeicherten Listen; er wird nur im Sync-Verlauf festgehalten.
         """
         own = self._username(account_id)
         settings = self.db.get_settings()
@@ -59,16 +60,22 @@ class FollowerManager:
         following_names = [u for u in following.usernames if u != own]
         complete = followers.complete and following.complete
 
-        # Bei unvollständigen Listen keine Verlaufs-Ereignisse ableiten (sonst falsche
-        # "entfolgt"-Meldungen); der Ausgangsstand wird dann als unsicher markiert.
-        self.db.replace_relationships(account_id, follower_names, following_names,
-                                      record_events=complete)
-        note = "" if complete else (
-            "Die Listen konnten nicht vollständig geladen werden – Entfolgen ist gesperrt. "
-            "Bitte erneut synchronisieren oder den Instagram-Export importieren.")
+        # Unvollständige Läufe dürfen die zuletzt gespeicherten Listen nicht ersetzen.
+        # Sonst würde zum Beispiel eine nicht geladene Followerliste gute Daten löschen.
+        # Der Versuch wird nur im Sync-Verlauf protokolliert; Listen und Vergleich bleiben
+        # unverändert.
+        if complete:
+            self.db.replace_relationships(account_id, follower_names, following_names)
+            note = ""
+        else:
+            note = ("Die Listen konnten nicht vollständig geladen werden. Die zuletzt "
+                    "gespeicherten Follower- und Following-Listen bleiben unverändert. "
+                    "Entfolgen ist gesperrt. Bitte erneut synchronisieren oder den "
+                    "Instagram-Export importieren.")
         self.db.add_sync(account_id, "browser", len(follower_names), len(following_names),
                          followers.expected, following.expected, complete, note)
-        self.recompute(account_id)
+        if complete:
+            self.recompute(account_id)
         log.info("Browser-Sync für Account %s: %d Follower, %d Following, vollständig=%s",
                  account_id, len(follower_names), len(following_names), complete)
         return SyncSummary("browser", len(follower_names), len(following_names),
