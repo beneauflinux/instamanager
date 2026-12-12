@@ -82,8 +82,9 @@ oder `start.bat`.
 
 Diese Ordner enthalten persönliche Daten und dürfen nicht veröffentlicht oder weitergegeben
 werden. Sie sind in `.gitignore` ausgeschlossen. Entfernte Accounts werden aus der Liste
-und der Datenbank gelöscht; der Browser-Speicher
-bleibt absichtlich erhalten, damit eine Sitzung nicht versehentlich verloren geht.
+und der Datenbank gelöscht; dabei werden auch ihre gespeicherten Follower- und
+Following-Listen gelöscht. Der Browser-Speicher bleibt absichtlich erhalten, damit eine
+Sitzung nicht versehentlich verloren geht.
 
 ## Sicherheitskonzept
 
