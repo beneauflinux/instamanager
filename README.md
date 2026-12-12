@@ -74,6 +74,14 @@ oder `start.bat`.
 6. **Entfolgen** startet nur nach einer Vorschau, in der das Wort `ENTFOLGEN` eingetippt
    werden muss. Der Stopp-Knopf bricht jederzeit ab.
 
+## Wenn der Follower-Dialog trotz Zähler leer bleibt
+
+Wenn Instagram einen Follower-Zähler anzeigt, die Liste aber ohne Namen bleibt, liegt das
+in der Regel an der Instagram-Weboberfläche. Importiere dann den offiziellen
+Instagram-Export; er ist der zuverlässige Weg. Die App behält die zuletzt gespeicherten
+Follower- und Following-Listen und sperrt das Entfolgen, bis ein vollständiger Sync oder
+Export vorliegt.
+
 ## Daten und Datenschutz
 
 - `data/` enthält die lokale SQLite-Datenbank und die Whitelist.
